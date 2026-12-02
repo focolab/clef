@@ -176,6 +176,8 @@ def _load_app_configs(tmp_path, **session_overrides):
         logic_path=APP_DIR / "logic_config.yaml",
     )
     cm.session_config.session_id = "test"
+    # Don't pace the simulated camera at the real 200 ms/frame
+    cm.io_config.input_devices[0].input_device_parameters["strobe_inter_frame_interval_ms"] = 1
     cm.session_config.sample_data_dir = str(tmp_path)
     for k, v in session_overrides.items():
         cm.session_config.session_parameters[k] = v

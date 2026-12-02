@@ -148,14 +148,13 @@ class MicroManagerCameraInput(BaseInputDevice):
             self.start_acquisition()
 
         if self._strobed:
-            # Wait until next snap time (interval 0 = no pacing, snap back-to-back)
-            if self._strobe_interval_s > 0:
-                now = time.perf_counter()
-                delay = self._next_snap_time - now
-                if delay > 0:
-                    time.sleep(delay)
-                elif delay < -0.001:
-                    logger.warning(f"Strobe: missed interval by {-delay*1000:.1f} ms")
+            # Wait until next snap time
+            now = time.perf_counter()
+            delay = self._next_snap_time - now
+            if delay > 0:
+                time.sleep(delay)
+            elif delay < -0.001:
+                logger.warning(f"Strobe: missed interval by {-delay*1000:.1f} ms")
 
             # Trigger exposure and grab result
             self.mmc.snapImage()
