@@ -3,7 +3,7 @@ Micro-Manager camera exposure output device for CLEF.
 
 Sets the active camera's exposure via ``mmc.setExposure``. Lets a logic
 algorithm change exposure mid-session (e.g. per channel in a multichannel
-structural scan). Restores the pre-session exposure on close.
+structural scan). Always restores the pre-session exposure on close.
 
 Instantiates its own pycromanager Core object.
 """
@@ -26,7 +26,6 @@ class MMCameraExposureOutput(BaseOutputDevice):
         super().__init__(name, config, io_manager=io_manager)
         self.mmc = None
         self._previous_exposure_ms: Optional[float] = None
-        self._restore_on_close = True
 
     def connect(self):
         from pycromanager import Core
@@ -35,7 +34,6 @@ class MMCameraExposureOutput(BaseOutputDevice):
 
     def configure(self):
         cfg = self.config
-        self._restore_on_close = bool(cfg.get("restore_on_close", True))
         self._previous_exposure_ms = float(self.mmc.getExposure())
 
         initial = cfg.get("initial_exposure_ms")
@@ -66,7 +64,7 @@ class MMCameraExposureOutput(BaseOutputDevice):
         return md
 
     def close(self):
-        if self.mmc is not None and self._restore_on_close and self._previous_exposure_ms is not None:
+        if self.mmc is not None and self._previous_exposure_ms is not None:
             try:
                 self.mmc.setExposure(self._previous_exposure_ms)
                 logger.info(f"{self.name}: restored exposure -> {self._previous_exposure_ms} ms")

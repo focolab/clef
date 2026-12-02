@@ -6,7 +6,7 @@ to a named preset. Useful for filter wheels, dichroic turrets, and TTL
 channel presets that are defined in the Micro-Manager hardware config.
 
 Optionally applies an ``initial_preset`` at configure-time (for fixed
-hardware constraints that should hold for the whole session) and restores
+hardware constraints that should hold for the whole session). Always restores
 the preset that was active before the session on close.
 
 Instantiates its own pycromanager Core object.
@@ -31,7 +31,6 @@ class MMConfigGroupOutput(BaseOutputDevice):
         self.mmc = None
         self._group: Optional[str] = None
         self._previous_preset: Optional[str] = None
-        self._restore_on_close = True
         self.current_preset: Optional[str] = None
 
     def connect(self):
@@ -44,7 +43,6 @@ class MMConfigGroupOutput(BaseOutputDevice):
         self._group = cfg.get("config_group")
         if not self._group:
             raise ValueError(f"mm_config_group '{self.name}' requires 'config_group'")
-        self._restore_on_close = bool(cfg.get("restore_on_close", True))
 
         # Remember the pre-session preset so close() can put it back. Micro-Manager
         # returns "" when the underlying properties don't match any preset; in that
@@ -92,7 +90,7 @@ class MMConfigGroupOutput(BaseOutputDevice):
         return md
 
     def close(self):
-        if self.mmc is not None and self._restore_on_close and self._previous_preset:
+        if self.mmc is not None and self._previous_preset:
             try:
                 self._set_preset(self._previous_preset)
                 logger.info(f"{self.name}: restored {self._group} -> {self._previous_preset}")

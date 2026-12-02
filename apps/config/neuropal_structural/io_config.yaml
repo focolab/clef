@@ -46,7 +46,6 @@ output_devices:
     output_device_parameters:
       config_group: "Mightex-Setup"
       initial_preset: "640-Mirror"
-      restore_on_close: true
 
   # Laser line + emission filter preset, switched per channel in logic_config.yaml
   - output_device_name: "channel_preset"
@@ -54,14 +53,11 @@ output_devices:
     output_device_class: "mm_config_group"
     output_device_parameters:
       config_group: "Channel"
-      restore_on_close: true
 
   # Camera exposure, switched per channel by the logic
   - output_device_name: "camera_exposure"
     output_device_type: "camera_setting"
     output_device_class: "mm_camera_exposure"
-    output_device_parameters:
-      restore_on_close: true
 
   # Laser powers (TriggerScope DAC volts).
   # Voltage set in logic_config.yaml.
