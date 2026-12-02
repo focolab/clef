@@ -25,7 +25,7 @@ from typing import Any, ClassVar, Dict, List, Optional, Sequence, Union
 
 import numpy as np
 
-from core.io.input_device.BaseDataInterface import BaseDataInterface
+from apps.io.input_device.uint16_data_interface import Uint16DataInterface
 
 logger = logging.getLogger(__name__)
 
@@ -60,15 +60,16 @@ def make_lut(color: ColorSpec) -> np.ndarray:
     return np.clip(np.outer(rgb, ramp), 0, 255).astype(np.uint8)
 
 
-class MultichannelZStackDataInterface(BaseDataInterface):
-    """Stores channel-major uint16 z-stacks and saves an ImageJ composite hyperstack."""
+class MultichannelZStackDataInterface(Uint16DataInterface):
+    """Uint16DataInterface that saves its channel-major frames as an ImageJ composite hyperstack.
+
+    Buffering (configure_sampling / store_input) is inherited unchanged.
+    """
 
     data_interface_class: ClassVar[Optional[str]] = "multichannel_zstack_data_interface"
 
     def __init__(self, input_device: Any = None, config: Dict[str, Any] | None = None):
         super().__init__(input_device, config)
-        self._samples: Optional[np.ndarray] = None
-        self._sample_index = 0
 
         # Hyperstack layout (set via set_hyperstack_layout)
         self.channel_names: List[str] = []
@@ -108,33 +109,6 @@ class MultichannelZStackDataInterface(BaseDataInterface):
             f"Hyperstack layout: {len(names)} channels x {self.z_planes} z-planes, "
             f"channels={names}, colors={colors}, z_step={self.z_step_um} um"
         )
-
-    # ------------------------------------------------------------------
-    # Sampling
-    # ------------------------------------------------------------------
-
-    def get_sample_shape(self) -> tuple:
-        if self.input_device is not None:
-            return (self.input_device.height, self.input_device.width)
-        return ()
-
-    def get_sample_dtype(self) -> np.dtype:
-        return np.dtype(np.uint16)
-
-    def configure_sampling(self, num_samples: int = 1, **kwargs):
-        """Preallocate a (num_samples, height, width) uint16 buffer."""
-        shape = (int(num_samples),) + tuple(self.get_sample_shape())
-        self._samples = np.zeros(shape, dtype=self.get_sample_dtype())
-        self._sample_index = 0
-        logger.info(f"Preallocated multichannel sample buffer: shape={shape}")
-
-    def store_input(self, sample: Any):
-        self.input_store = sample
-        if sample is None:
-            return
-        if self._samples is not None and self._sample_index < self._samples.shape[0]:
-            self._samples[self._sample_index] = sample
-        self._sample_index += 1
 
     # ------------------------------------------------------------------
     # Saving
@@ -208,15 +182,12 @@ class MultichannelZStackDataInterface(BaseDataInterface):
         )
 
     def get_metadata(self) -> Dict[str, Any]:
-        return {
-            "data_interface_class": self.data_interface_class,
-            "sample_shape": self.get_sample_shape(),
-            "sample_dtype": str(self.get_sample_dtype()),
-            "samples_stored": self._sample_index,
-            "buffer_size": self._samples.shape[0] if self._samples is not None else 0,
+        md = super().get_metadata()
+        md.update({
             "axes_saved": "ZCYX",
             "channel_names": self.channel_names,
             "channel_colors": [c if isinstance(c, str) else list(c) for c in self.channel_colors],
             "z_planes": self.z_planes,
             "z_step_um": self.z_step_um,
-        }
+        })
+        return md

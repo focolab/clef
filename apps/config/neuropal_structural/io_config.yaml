@@ -1,7 +1,8 @@
 # NeuroPAL Structural Scan IO Configuration
 # Innovation Core spinning disk (Prime BSI + TriggerScope + ASI piezo)
 #
-# Ported from wb-live-v4 MMSubroutines.run_structural_scan ("NeuroPAL (innovation core)").
+# Ported from wb-live
+# https://github.com/focolab/wb-live/blob/2e882bed16602e5a9224a087cc89864a68ca97ef/wb-live-v4/lib/MMSubroutines.py#L398
 # On close(), the preset and exposure devices restore their pre-session values,
 # the stage stops its sequence and returns to z=0, and the laser DACs are zeroed
 # (set the imaging laser power again before a live session).
