@@ -14,8 +14,6 @@ input_devices:
     # Saves one ImageJ composite hyperstack (ZCYX) with per-channel LUTs.
     # Channel names/colors come from the channel table in logic_config.yaml.
     data_interface_class: "multichannel_zstack_data_interface"
-    data_interface_parameters:
-      display_range_percentiles: [0.1, 99.9]
     input_device_parameters:
       device_properties: null
       # snapImage per frame; each camera trigger advances the ASI stage ring buffer

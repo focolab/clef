@@ -4,20 +4,13 @@ Multichannel z-stack data interface for CLEF.
 Buffers uint16 frames acquired channel-by-channel (all z-planes of channel 0,
 then all z-planes of channel 1, ...) and saves them as a single ImageJ
 hyperstack TIFF with per-channel pseudocolor LUTs, channel labels, display
-ranges and z spacing, so it opens in Fiji as a ready-to-view composite.
+ranges and z spacing.
 
 The hyperstack layout (channel names/colors, planes per channel, z step) is
-supplied at runtime via ``set_hyperstack_layout()``, normally by the logic
-algorithm that sequences the channels (see ``channel_sequence_logic``), so the
-channel table lives in one place.
+supplied at runtime via ``set_hyperstack_layout()``, by ``channel_sequence_logic``.
 
 If no layout was set, or the number of stored frames doesn't match
-channels x z-planes, the raw (N, Y, X) stack is saved instead so data is
-never lost.
-
-data_interface_parameters:
-    display_range_percentiles: [low, high] percentiles used to set each
-        channel's initial display range in Fiji (default [0.1, 99.9]).
+channels x z-planes, the raw (N, Y, X) stack is saved.
 """
 
 import logging
@@ -50,7 +43,9 @@ def make_lut(color: ColorSpec) -> np.ndarray:
     if isinstance(color, str):
         key = color.strip().lower()
         if key not in NAMED_COLORS:
-            raise ValueError(f"Unknown color '{color}'. Use one of {sorted(NAMED_COLORS)} or [r, g, b].")
+            raise ValueError(
+                f"Unknown color '{color}'. Use one of {sorted(NAMED_COLORS)} or [r, g, b]."
+            )
         rgb = NAMED_COLORS[key]
     else:
         rgb = tuple(float(c) for c in color)
@@ -94,7 +89,9 @@ class MultichannelZStackDataInterface(Uint16DataInterface):
         ``i // z_planes`` and plane ``i % z_planes``.
         """
         names = [str(n) for n in channel_names]
-        colors = list(channel_colors) if channel_colors is not None else [None] * len(names)
+        colors = (
+            list(channel_colors) if channel_colors is not None else [None] * len(names)
+        )
         if len(colors) != len(names):
             raise ValueError("channel_colors must match channel_names in length")
         colors = [c if c is not None else "gray" for c in colors]
@@ -170,7 +167,9 @@ class MultichannelZStackDataInterface(Uint16DataInterface):
             "unit": "um",
             "LUTs": [make_lut(c) for c in self.channel_colors],
             "Ranges": tuple(self._display_ranges(czyx)),
-            "Labels": [name for _ in range(self.z_planes) for name in self.channel_names],
+            "Labels": [
+                name for _ in range(self.z_planes) for name in self.channel_names
+            ],
         }
         if self.z_step_um:
             metadata["spacing"] = self.z_step_um
@@ -183,11 +182,15 @@ class MultichannelZStackDataInterface(Uint16DataInterface):
 
     def get_metadata(self) -> Dict[str, Any]:
         md = super().get_metadata()
-        md.update({
-            "axes_saved": "ZCYX",
-            "channel_names": self.channel_names,
-            "channel_colors": [c if isinstance(c, str) else list(c) for c in self.channel_colors],
-            "z_planes": self.z_planes,
-            "z_step_um": self.z_step_um,
-        })
+        md.update(
+            {
+                "axes_saved": "ZCYX",
+                "channel_names": self.channel_names,
+                "channel_colors": [
+                    c if isinstance(c, str) else list(c) for c in self.channel_colors
+                ],
+                "z_planes": self.z_planes,
+                "z_step_um": self.z_step_um,
+            }
+        )
         return md
