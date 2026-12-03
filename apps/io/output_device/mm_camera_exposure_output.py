@@ -1,11 +1,16 @@
 """
 Micro-Manager camera exposure output device for CLEF.
 
-Sets the active camera's exposure via ``mmc.setExposure``. Lets a logic
-algorithm change exposure mid-session (e.g. per channel in a multichannel
-structural scan). Always restores the pre-session exposure on close.
+Sets the active camera's exposure, so a logic plugin can change it mid-session
+(e.g. per channel in a multichannel scan). Restores the pre-session exposure
+on close.
 
 Instantiates its own pycromanager Core object.
+
+output_device_parameters: none
+
+update_output kwargs:
+    exposure_ms: float    camera exposure in milliseconds
 """
 
 import logging
@@ -33,29 +38,17 @@ class MMCameraExposureOutput(BaseOutputDevice):
         logger.info(f"MMCameraExposureOutput '{self.name}' connected to pycromanager Core")
 
     def configure(self):
-        cfg = self.config
+        # Remember the pre-session exposure so close() can put it back
         self._previous_exposure_ms = float(self.mmc.getExposure())
-
-        initial = cfg.get("initial_exposure_ms")
-        if initial is not None:
-            self.mmc.setExposure(float(initial))
-
         logger.info(
             f"MMCameraExposureOutput '{self.name}' configured: "
-            f"previous={self._previous_exposure_ms} ms, initial={initial}"
+            f"previous={self._previous_exposure_ms} ms"
         )
 
     def _update_output(self, **kwargs):
-        """Set exposure.
-
-        Keyword Args:
-            exposure_ms: float, camera exposure in milliseconds.
-        """
-        exposure_ms = kwargs.get("exposure_ms")
-        if exposure_ms is None:
-            logger.warning(f"{self.name}: update_output called without 'exposure_ms', ignoring")
-            return
-        self.mmc.setExposure(float(exposure_ms))
+        """Set exposure to kwargs["exposure_ms"]. A missing 'exposure_ms' raises KeyError."""
+        exposure_ms = float(kwargs["exposure_ms"])
+        self.mmc.setExposure(exposure_ms)
         logger.debug(f"{self.name}: exposure -> {exposure_ms} ms")
 
     def get_metadata(self) -> Dict[str, Any]:
