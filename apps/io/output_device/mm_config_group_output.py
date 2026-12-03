@@ -1,15 +1,19 @@
 """
 Micro-Manager config group output device for CLEF.
 
-Sets a Micro-Manager configuration group (e.g. "Channel", "Mightex-Setup")
-to a named preset. Useful for filter wheels, dichroic turrets, and TTL
-channel presets that are defined in the Micro-Manager hardware config.
-
-Optionally applies an ``initial_preset`` at configure-time (for fixed
-hardware constraints that should hold for the whole session). Always restores
-the preset that was active before the session on close.
+Switches a Micro-Manager config group (e.g. "Channel", "Mightex-Setup") to one
+of the presets defined in the Micro-Manager hardware config. Restores the
+preset that was active before the session on close.
 
 Instantiates its own pycromanager Core object.
+
+output_device_parameters:
+    config_group: str     Micro-Manager config group, e.g. "Channel"
+    initial_preset: str   optional; preset applied in configure() and held all
+                          session, e.g. a fixed hardware constraint
+
+update_output kwargs:
+    preset: str           preset to switch to
 """
 
 import logging
@@ -31,7 +35,7 @@ class MMConfigGroupOutput(BaseOutputDevice):
         self.mmc = None
         self._group: Optional[str] = None
         self._previous_preset: Optional[str] = None
-        self.current_preset: Optional[str] = None
+        self._current_preset: Optional[str] = None
 
     def connect(self):
         from pycromanager import Core
@@ -45,47 +49,37 @@ class MMConfigGroupOutput(BaseOutputDevice):
             raise ValueError(f"mm_config_group '{self.name}' requires 'config_group'")
 
         # Remember the pre-session preset so close() can put it back. Micro-Manager
-        # returns "" when the underlying properties don't match any preset; in that
-        # case there's nothing meaningful to restore.
-        try:
-            self._previous_preset = self.mmc.getCurrentConfig(self._group) or None
-        except Exception as e:
-            logger.warning(f"Could not read current preset of '{self._group}': {e}")
-            self._previous_preset = None
+        # returns "" when the current properties don't match any preset, leaving
+        # nothing to restore. An unknown config_group raises here.
+        self._previous_preset = self.mmc.getCurrentConfig(self._group) or None
 
         initial_preset = cfg.get("initial_preset")
         if initial_preset is not None:
-            self._set_preset(str(initial_preset))
+            self._set_preset(initial_preset)
 
         logger.info(
             f"MMConfigGroupOutput '{self.name}' configured: group={self._group}, "
             f"previous={self._previous_preset!r}, initial={initial_preset!r}"
         )
 
-    def _set_preset(self, preset: str):
+    def _set_preset(self, preset: Any):
+        # YAML reads an unquoted preset like 405 as an int; Micro-Manager wants a str
+        preset = str(preset)
         self.mmc.setConfig(self._group, preset)
         self.mmc.waitForConfig(self._group, preset)
-        self.current_preset = preset
+        self._current_preset = preset
         logger.debug(f"{self.name}: {self._group} -> {preset}")
 
     def _update_output(self, **kwargs):
-        """Switch preset.
-
-        Keyword Args:
-            preset: str, name of the preset within this config group.
-        """
-        preset = kwargs.get("preset")
-        if preset is None:
-            logger.warning(f"{self.name}: update_output called without 'preset', ignoring")
-            return
-        self._set_preset(str(preset))
+        """Switch to kwargs["preset"]. A missing 'preset' raises KeyError."""
+        self._set_preset(kwargs["preset"])
 
     def get_metadata(self) -> Dict[str, Any]:
         md = super().get_metadata()
         md.update({
             "config_group": self._group,
             "previous_preset": self._previous_preset,
-            "final_preset": self.current_preset,
+            "final_preset": self._current_preset,
         })
         return md
 

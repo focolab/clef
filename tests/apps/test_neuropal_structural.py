@@ -397,6 +397,18 @@ class TestOutputDevices:
         dev.close()
         assert fake_core.configs["Channel"] == "405"
 
+    def test_config_group_missing_preset_kwarg_raises(self, fake_core):
+        dev = _out_cls("mm_config_group")("c", {"config_group": "Channel"})
+        dev.connect(); dev.configure()
+        with pytest.raises(KeyError, match="preset"):
+            dev.update_output(presets="405")
+
+    def test_config_group_int_preset_from_yaml_becomes_str(self, fake_core):
+        dev = _out_cls("mm_config_group")("c", {"config_group": "Channel"})
+        dev.connect(); dev.configure()
+        dev.update_output(preset=405)
+        assert fake_core.configs["Channel"] == "405"
+
     def test_stage_live_ttl_sequence_unchanged(self, fake_core):
         fake_core.prop_seq_running["TTL1-8"] = False
         dev = _out_cls("micromanager_stage")(
