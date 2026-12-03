@@ -10,7 +10,6 @@ logic_algorithms:
     logic_class: "channel_sequence_logic"
     logic_parameters:
       z_stage_output_name: "z_stage"   # frames per channel = z_stage.num_z_planes
-      input_device_name: "camera"
       channels:
         - name: "405"
           color: "blue"

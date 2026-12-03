@@ -265,7 +265,12 @@ class _Out:
         self.calls.append(kw)
 
 
-def _logic(channels, outputs, planes=1, z_step=1.0, **params):
+class _LayoutDI:
+    def set_hyperstack_layout(self, **layout):
+        self.layout = layout
+
+
+def _logic(channels, outputs, planes=1, z_step=1.0, inputs=None, **params):
     from core.logic.BaseClosedLoopLogic import BaseClosedLoopLogic
     clef_cli  # ensure core import side effects
     from core.utils.plugin_discovery import import_plugins_from
@@ -273,7 +278,9 @@ def _logic(channels, outputs, planes=1, z_step=1.0, **params):
     cls = BaseClosedLoopLogic.get_class("channel_sequence_logic")
     outputs = {"z": _Out({"num_z_planes": planes, "z_step_size_um": z_step}), **outputs}
     config = {"channels": channels, "z_stage_output_name": "z", **params}
-    return cls(name="seq", config=config, output_devices=outputs)
+    if inputs is None:
+        inputs = {"cam": types.SimpleNamespace(data_interface=_LayoutDI())}
+    return cls(name="seq", config=config, output_devices=outputs, input_devices=inputs)
 
 
 class TestChannelSequenceLogic:
@@ -309,6 +316,15 @@ class TestChannelSequenceLogic:
     def test_duplicate_channel_names_raise(self):
         with pytest.raises(ValueError, match="duplicate"):
             _logic([{"name": "A"}, {"name": "A"}], {})
+
+    def test_missing_camera_raises(self):
+        with pytest.raises(ValueError, match="input_device_names"):
+            _logic([{"name": "A"}], {}, inputs={})
+
+    def test_camera_without_layout_data_interface_raises(self):
+        cam = types.SimpleNamespace(data_interface=object())
+        with pytest.raises(ValueError, match="multichannel_zstack_data_interface"):
+            _logic([{"name": "A"}], {}, inputs={"cam": cam})
 
 
 # ---------------------------------------------------------------------------
