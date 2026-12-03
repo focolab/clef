@@ -28,14 +28,12 @@ NAMED_COLORS = {
     "green": (0, 1, 0),
     "blue": (0, 0, 1),
     "white": (1, 1, 1),
-    "gray": (1, 1, 1),
-    "grey": (1, 1, 1),
-    "cyan": (0, 1, 1),
-    "magenta": (1, 0, 1),
-    "yellow": (1, 1, 0),
 }
 
 ColorSpec = Union[str, Sequence[float]]
+
+# Percentiles of each channel's stack used as its initial display range
+DISPLAY_RANGE_PERCENTILES = (0.1, 99.9)
 
 
 def make_lut(color: ColorSpec) -> np.ndarray:
@@ -79,29 +77,26 @@ class MultichannelZStackDataInterface(Uint16DataInterface):
     def set_hyperstack_layout(
         self,
         channel_names: Sequence[str],
+        channel_colors: Sequence[Optional[ColorSpec]],
         z_planes: int,
-        channel_colors: Optional[Sequence[Optional[ColorSpec]]] = None,
-        z_step_um: Optional[float] = None,
+        z_step_um: float,
     ):
         """Describe how stored frames map onto channels and z-planes.
 
-        Frames are assumed channel-major: frame i belongs to channel
-        ``i // z_planes`` and plane ``i % z_planes``.
+        Frames are channel-major: frame i belongs to channel ``i // z_planes``
+        and plane ``i % z_planes``. A channel color of None is shown white (grayscale).
         """
-        names = [str(n) for n in channel_names]
-        colors = (
-            list(channel_colors) if channel_colors is not None else [None] * len(names)
-        )
-        if len(colors) != len(names):
+        if len(channel_colors) != len(channel_names):
             raise ValueError("channel_colors must match channel_names in length")
-        colors = [c if c is not None else "gray" for c in colors]
+        names = [str(n) for n in channel_names]
+        colors = [c if c is not None else "white" for c in channel_colors]
         for c in colors:
             make_lut(c)  # validate early, before acquisition starts
 
         self.channel_names = names
         self.channel_colors = colors
         self.z_planes = int(z_planes)
-        self.z_step_um = float(z_step_um) if z_step_um else None
+        self.z_step_um = float(z_step_um)
         logger.info(
             f"Hyperstack layout: {len(names)} channels x {self.z_planes} z-planes, "
             f"channels={names}, colors={colors}, z_step={self.z_step_um} um"
@@ -112,25 +107,40 @@ class MultichannelZStackDataInterface(Uint16DataInterface):
     # ------------------------------------------------------------------
 
     def _display_ranges(self, stack_czyx: np.ndarray) -> List[float]:
-        lo_pct, hi_pct = self.config.get("display_range_percentiles", [0.1, 99.9])
+        """Return each channel's display range, flattened as ImageJ's Ranges
+        expects: [min0, max0, min1, max1, ...]."""
         ranges: List[float] = []
         for c in range(stack_czyx.shape[0]):
-            # Subsample in XY so this stays fast on full-frame sCMOS stacks
+            # Compute percentiles on every 4th pixel in x and y
             sub = stack_czyx[c, :, ::4, ::4]
-            lo, hi = np.percentile(sub, [lo_pct, hi_pct])
+            lo, hi = np.percentile(sub, DISPLAY_RANGE_PERCENTILES)
+            # A flat channel (e.g. all dark) gives lo == hi; max must be > min
             if hi <= lo:
                 hi = lo + 1
             ranges.extend([float(lo), float(hi)])
         return ranges
 
     def save_data(self, **kwargs):
-        """Save as an ImageJ ZCYX composite hyperstack (or raw stack as a fallback)."""
+        """Save as an ImageJ ZCYX composite hyperstack. If no layout was set or the
+        stored frames don't fill it, save the raw (N, Y, X) stack via
+        Uint16DataInterface.save_data() instead, so no data is lost."""
+        n = (
+            min(self._sample_index, self._samples.shape[0])
+            if self._samples is not None
+            else 0
+        )
+        n_ch = len(self.channel_names)
+        if not n_ch or n != n_ch * self.z_planes:
+            logger.warning(
+                f"Stored {n} frames but layout is {n_ch} channels x {self.z_planes} planes; "
+                f"saving raw (N, Y, X) stack instead of a hyperstack"
+            )
+            super().save_data(**kwargs)
+            return
+
         filepath = kwargs.get("filepath")
         if filepath is None:
             logger.warning("No filepath provided to save_data, skipping")
-            return
-        if self._samples is None:
-            logger.warning("No sample buffer configured, nothing to save")
             return
 
         try:
@@ -143,22 +153,10 @@ class MultichannelZStackDataInterface(Uint16DataInterface):
         if not filepath.endswith(".tiff"):
             filepath += ".tiff"
 
-        n = min(self._sample_index, self._samples.shape[0])
         data = self._samples[:n]
-
-        n_ch = len(self.channel_names)
-        if not n_ch or not self.z_planes or n != n_ch * self.z_planes:
-            logger.warning(
-                f"Stored {n} frames but layout is {n_ch} channels x {self.z_planes} planes; "
-                f"saving raw (N, Y, X) stack instead of a hyperstack"
-            )
-            tf.imwrite(filepath, data)
-            logger.info(f"Saved {n} raw frames to {filepath} (shape={data.shape})")
-            return
-
         height, width = data.shape[1:]
         czyx = data.reshape(n_ch, self.z_planes, height, width)
-        # ImageJ hyperstacks are stored TZCYX (channel varies fastest)
+        # Hyperstacks are stored TZCYX (channel varies fastest)
         zcyx = np.ascontiguousarray(czyx.transpose(1, 0, 2, 3))
 
         metadata: Dict[str, Any] = {
@@ -170,9 +168,8 @@ class MultichannelZStackDataInterface(Uint16DataInterface):
             "Labels": [
                 name for _ in range(self.z_planes) for name in self.channel_names
             ],
+            "spacing": self.z_step_um,
         }
-        if self.z_step_um:
-            metadata["spacing"] = self.z_step_um
 
         tf.imwrite(filepath, zcyx, imagej=True, metadata=metadata)
         logger.info(

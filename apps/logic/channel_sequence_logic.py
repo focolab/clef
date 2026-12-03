@@ -23,17 +23,16 @@ logic_parameters:
         name: str                 channel label (saved in the TIFF / metadata)
         color: str | [r, g, b]    pseudocolor for the saved hyperstack (optional)
         output_updates: {output_device_name: {kwargs}}
-    z_stage_output_name: str      optional; frames_per_channel and z step are
-                                  read from this micromanager_stage device's
-                                  num_z_planes / z_step_size_um
-    frames_per_channel: int       required if z_stage_output_name is not given
+    z_stage_output_name: str      the micromanager_stage output device; its
+                                  num_z_planes sets frames per channel and its
+                                  z_step_size_um the saved z spacing
     input_device_name: str        optional; camera whose data interface receives
                                   the hyperstack layout (default: first input)
 """
 
 import copy
 import logging
-from typing import Any, ClassVar, Dict, List, Optional
+from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
 from core.logic.BaseClosedLoopLogic import BaseClosedLoopLogic
 
@@ -50,8 +49,7 @@ class ChannelSequenceLogic(BaseClosedLoopLogic):
 
         cfg = self.config
         self.channels: List[Dict[str, Any]] = list(cfg.get("channels") or [])
-        self.z_step_um: Optional[float] = None
-        self.frames_per_channel = self._resolve_frames_per_channel()
+        self.frames_per_channel, self.z_step_um = self._read_z_stage()
         self.total_frames = self.frames_per_channel * len(self.channels)
         self.input_device_name = cfg.get("input_device_name") or next(iter(self.input_devices), None)
 
@@ -64,32 +62,20 @@ class ChannelSequenceLogic(BaseClosedLoopLogic):
     # Config resolution / validation
     # ------------------------------------------------------------------
 
-    def _resolve_frames_per_channel(self) -> int:
-        cfg = self.config
-        explicit = cfg.get("frames_per_channel")
-        stage_name = cfg.get("z_stage_output_name")
+    def _read_z_stage(self) -> Tuple[int, float]:
+        """Return (frames per channel, z step in um) from the z stage's config.
 
-        stage_planes = None
-        if stage_name:
-            if stage_name not in self.output_devices:
-                raise ValueError(
-                    f"{self.name}: z_stage_output_name '{stage_name}' must also be listed "
-                    f"in io_parameters.output_device_names"
-                )
-            stage_cfg = self.output_devices[stage_name].config
-            stage_planes = int(stage_cfg.get("num_z_planes", 1))
-            self.z_step_um = float(stage_cfg.get("z_step_size_um", 0)) or None
-
-        if explicit is not None and stage_planes is not None and int(explicit) != stage_planes:
+        Reading them from the stage keeps each channel's frames aligned with
+        the stage's ring buffer of z positions. Defaults match the stage's.
+        """
+        stage_name = self.config.get("z_stage_output_name")
+        if stage_name not in self.output_devices:
             raise ValueError(
-                f"{self.name}: frames_per_channel={explicit} disagrees with "
-                f"{stage_name}.num_z_planes={stage_planes}; channels would be misaligned in z"
+                f"{self.name}: z_stage_output_name '{stage_name}' must name a device "
+                f"in io_parameters.output_device_names"
             )
-        if stage_planes is not None:
-            return stage_planes
-        if explicit is None:
-            raise ValueError(f"{self.name}: set frames_per_channel or z_stage_output_name")
-        return int(explicit)
+        stage_cfg = self.output_devices[stage_name].config
+        return int(stage_cfg.get("num_z_planes", 1)), float(stage_cfg.get("z_step_size_um", 1.0))
 
     def _validate(self):
         if not self.channels:

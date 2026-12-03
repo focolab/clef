@@ -265,13 +265,15 @@ class _Out:
         self.calls.append(kw)
 
 
-def _logic(channels, outputs, **params):
+def _logic(channels, outputs, planes=1, z_step=1.0, **params):
     from core.logic.BaseClosedLoopLogic import BaseClosedLoopLogic
     clef_cli  # ensure core import side effects
     from core.utils.plugin_discovery import import_plugins_from
     import_plugins_from(REPO / "apps" / "logic")
     cls = BaseClosedLoopLogic.get_class("channel_sequence_logic")
-    return cls(name="seq", config={"channels": channels, **params}, output_devices=outputs)
+    outputs = {"z": _Out({"num_z_planes": planes, "z_step_size_um": z_step}), **outputs}
+    config = {"channels": channels, "z_stage_output_name": "z", **params}
+    return cls(name="seq", config=config, output_devices=outputs)
 
 
 class TestChannelSequenceLogic:
@@ -279,7 +281,7 @@ class TestChannelSequenceLogic:
     def test_emits_next_channel_after_each_block(self):
         outs = {"preset": _Out()}
         chans = [{"name": n, "output_updates": {"preset": {"preset": n}}} for n in "ABC"]
-        logic = _logic(chans, outs, frames_per_channel=3)
+        logic = _logic(chans, outs, planes=3)
         logic.initialize_model()
         assert outs["preset"].calls == [{"preset": "A"}]
 
@@ -291,24 +293,22 @@ class TestChannelSequenceLogic:
                            None, None, {"preset": {"preset": "C"}},
                            None, None, None]
 
-    def test_frames_per_channel_from_stage(self):
-        outs = {"z": _Out({"num_z_planes": 7, "z_step_size_um": 0.75}), "p": _Out()}
-        logic = _logic([{"name": "A", "output_updates": {"p": {}}}], outs, z_stage_output_name="z")
+    def test_frames_per_channel_and_z_step_from_stage(self):
+        logic = _logic([{"name": "A"}], {}, planes=7, z_step=0.75)
         assert logic.frames_per_channel == 7
         assert logic.z_step_um == 0.75
 
-    def test_frames_per_channel_conflict_with_stage_raises(self):
-        outs = {"z": _Out({"num_z_planes": 7})}
-        with pytest.raises(ValueError, match="misaligned"):
-            _logic([{"name": "A"}], outs, z_stage_output_name="z", frames_per_channel=5)
+    def test_unknown_z_stage_raises(self):
+        with pytest.raises(ValueError, match="must name a device"):
+            _logic([{"name": "A"}], {}, z_stage_output_name="nope")
 
     def test_unknown_output_device_raises(self):
         with pytest.raises(ValueError, match="not in io_parameters"):
-            _logic([{"name": "A", "output_updates": {"nope": {}}}], {}, frames_per_channel=1)
+            _logic([{"name": "A", "output_updates": {"nope": {}}}], {})
 
     def test_duplicate_channel_names_raise(self):
         with pytest.raises(ValueError, match="duplicate"):
-            _logic([{"name": "A"}, {"name": "A"}], {}, frames_per_channel=1)
+            _logic([{"name": "A"}, {"name": "A"}], {})
 
 
 # ---------------------------------------------------------------------------
@@ -328,7 +328,7 @@ class TestMultichannelZStackDataInterface:
     def test_falls_back_to_raw_stack_on_frame_count_mismatch(self, tmp_path):
         di = _di()
         di.configure_sampling(num_samples=5)
-        di.set_hyperstack_layout(["a", "b"], z_planes=3, channel_colors=["red", "green"])
+        di.set_hyperstack_layout(["a", "b"], channel_colors=["red", "green"], z_planes=3, z_step_um=1)
         for i in range(5):
             di.store_input(np.full((2, 3), i, dtype=np.uint16))
         di.save_data(filepath=tmp_path / "x")
@@ -337,18 +337,18 @@ class TestMultichannelZStackDataInterface:
     def test_rgb_and_default_colors(self, tmp_path):
         di = _di()
         di.configure_sampling(num_samples=2)
-        di.set_hyperstack_layout(["a", "b"], z_planes=1, channel_colors=[[1, 0.5, 0], None], z_step_um=2)
+        di.set_hyperstack_layout(["a", "b"], channel_colors=[[1, 0.5, 0], None], z_planes=1, z_step_um=2)
         for i in range(2):
             di.store_input(np.full((2, 3), i, dtype=np.uint16))
         di.save_data(filepath=tmp_path / "y")
         with tf.TiffFile(tmp_path / "y.tiff") as t:
             luts = t.imagej_metadata["LUTs"]
         assert tuple(luts[0][:, 255]) == (255, 127, 0)
-        assert tuple(luts[1][:, 255]) == (255, 255, 255)  # unset -> gray
+        assert tuple(luts[1][:, 255]) == (255, 255, 255)  # unset -> white
 
     def test_bad_color_rejected_at_layout_time(self):
         with pytest.raises(ValueError, match="Unknown color"):
-            _di().set_hyperstack_layout(["a"], z_planes=1, channel_colors=["chartreuse"])
+            _di().set_hyperstack_layout(["a"], channel_colors=["chartreuse"], z_planes=1, z_step_um=1)
 
 
 # ---------------------------------------------------------------------------
