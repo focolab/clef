@@ -81,7 +81,8 @@ class ChannelSequenceLogic(BaseClosedLoopLogic):
         if not self.channels:
             raise ValueError(f"{self.name}: 'channels' must be a non-empty list")
         if self.frames_per_channel < 1:
-            raise ValueError(f"{self.name}: frames_per_channel must be >= 1")
+            stage_name = self.config.get("z_stage_output_name")
+            raise ValueError(f"{self.name}: {stage_name}.num_z_planes must be >= 1")
 
         seen = set()
         for i, ch in enumerate(self.channels):
