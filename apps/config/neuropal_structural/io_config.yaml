@@ -18,10 +18,8 @@ input_devices:
       device_properties: null
       # snapImage per frame; each camera trigger advances the ASI stage ring buffer
       use_strobed_acquisition: true
-      # Time between snaps. Must exceed the longest exposure (150 ms) + readout +
-      # image transfer, or the camera logs "missed interval" every frame.
-      # Doesn't affect z/channel alignment (the stage steps on each camera trigger).
-      strobe_inter_frame_interval_ms: 200
+      # 0 = snap back-to-back as fast as possible, like wb-live's snapScan
+      strobe_inter_frame_interval_ms: 0
 
 output_devices:
   # Z: 40 planes x 1 um centred on the current focus. The ring buffer wraps
