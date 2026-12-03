@@ -7,11 +7,12 @@ channel is a full z-stack. Hardware-agnostic: each channel is just a dict of
 ``{output_device_name: update_output kwargs}``, the same format
 ``_check_logic`` returns, so any output devices can be sequenced.
 
-Timing within the engine loop (update_input -> process_sample -> check_logic
--> update_output):
-  - channel 0 is applied in initialize_model(), before the first frame
-  - after the last frame of channel k, _check_logic() emits channel k+1's
-    updates, which the engine applies before the next frame is acquired
+Timing within each ClosedLoopEngine.loop() iteration (update_input ->
+process_sample -> check_logic -> update_output):
+  - channel 0 is applied in initialize_model(), before the first update_input()
+  - after the last frame of channel k, _check_logic() returns channel k+1's
+    updates, which IOManager.update_output() applies before the next
+    update_input() acquires a frame
 
 Configuration is validated at construction, before any hardware is touched:
 the session's num_samples must equal len(channels) * frames_per_channel, and
@@ -141,15 +142,20 @@ class ChannelSequenceLogic(BaseClosedLoopLogic):
                     z_step_um=self.z_step_um,
                 )
 
-        # Apply channel 0 before the engine acquires the first frame
+        # Apply channel 0 before the first update_input() acquires a frame
         self.current_channel_index = 0
-        self._apply_now(0)
+        self._apply_channel(0)
         logger.info(
             f"{self.name}: {len(self.channels)} channels x {self.frames_per_channel} frames, "
             f"starting with '{self.channels[0]['name']}'"
         )
 
-    def _apply_now(self, index: int):
+    def _apply_channel(self, index: int):
+        """Apply a channel's output_updates by calling each output device's
+        update_output() directly, rather than returning them from _check_logic()
+        for IOManager.update_output(). Used for channel 0 in initialize_model(),
+        since _check_logic() only runs after a frame has been acquired.
+        """
         updates = self._channel_updates(index)
         for dev_name, kwargs in updates.items():
             self.output_devices[dev_name].update_output(**kwargs)
