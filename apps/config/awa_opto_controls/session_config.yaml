@@ -1,0 +1,25 @@
+# Physical Hardware Demo Session Configuration
+# Innovation Core spinning disk microscope
+
+session_name: "AWA_opto_control"
+user_name: "JF"
+sample_data_dir: "E:/Kato lab/JF/20261125"
+
+session_parameters:
+  num_samples: 900 # should be divisible by number of z planes
+  save_samples: true
+  save_metadata: true
+
+# Subject metadata
+subject:
+  subject_id: "test"
+  subject_type: "C. elegans"
+  genotype: "test"
+  treatment: "ATR"
+  condition: "ATR control"
+  treatment_details:
+    atr_concentration_uM: "0"
+  orientation:
+    nose: "right"
+    vnc: "down"
+  notes: ""
