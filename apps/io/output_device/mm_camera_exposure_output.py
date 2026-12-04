@@ -36,13 +36,10 @@ class MMCameraExposureOutput(BaseOutputDevice):
         self.mmc = Core(convert_camel_case=False)
         logger.info(f"MMCameraExposureOutput '{self.name}' connected to pycromanager Core")
 
-    def _save_state(self) -> float:
-        """Return the pre-session exposure in ms."""
-        return float(self.mmc.getExposure())
-
-    def _restore_state(self, state: float):
-        """Set the exposure back to its pre-session value."""
-        self.mmc.setExposure(state)
+    def _save_state(self) -> Dict[str, float]:
+        """Return the pre-session exposure as update_output() kwargs, which the
+        default _restore_state() applies."""
+        return {"exposure_ms": float(self.mmc.getExposure())}
 
     def _update_output(self, **kwargs):
         """Set exposure to kwargs["exposure_ms"]. A missing 'exposure_ms' raises KeyError."""
@@ -52,7 +49,7 @@ class MMCameraExposureOutput(BaseOutputDevice):
 
     def get_metadata(self) -> Dict[str, Any]:
         md = super().get_metadata()
-        md["previous_exposure_ms"] = self._saved_state
+        md["previous_exposure_ms"] = (self._saved_state or {}).get("exposure_ms")
         return md
 
     def close(self):

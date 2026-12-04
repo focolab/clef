@@ -43,17 +43,15 @@ class MMConfigGroupOutput(BaseOutputDevice):
         self.mmc = Core(convert_camel_case=False)
         logger.info(f"MMConfigGroupOutput '{self.name}' connected to pycromanager Core")
 
-    def _save_state(self) -> Optional[str]:
-        """Return the config group's pre-session preset.
+    def _save_state(self) -> Optional[Dict[str, str]]:
+        """Return the pre-session preset as update_output() kwargs, which the
+        default _restore_state() applies.
 
         Micro-Manager returns "" when the current properties don't match any
         preset, leaving nothing to restore. An unknown config_group raises here.
         """
-        return self.mmc.getCurrentConfig(self._group) or None
-
-    def _restore_state(self, state: str):
-        """Switch back to the pre-session preset."""
-        self._set_preset(state)
+        preset = self.mmc.getCurrentConfig(self._group)
+        return {"preset": preset} if preset else None
 
     def configure(self):
         initial_preset = self.config.get("initial_preset")
@@ -62,8 +60,11 @@ class MMConfigGroupOutput(BaseOutputDevice):
 
         logger.info(
             f"MMConfigGroupOutput '{self.name}' configured: group={self._group}, "
-            f"previous={self._saved_state!r}, initial={initial_preset!r}"
+            f"previous={self._previous_preset()!r}, initial={initial_preset!r}"
         )
+
+    def _previous_preset(self) -> Optional[str]:
+        return (self._saved_state or {}).get("preset")
 
     def _set_preset(self, preset: Any):
         # YAML reads an unquoted preset like 405 as an int; Micro-Manager wants a str
@@ -81,7 +82,7 @@ class MMConfigGroupOutput(BaseOutputDevice):
         md = super().get_metadata()
         md.update({
             "config_group": self._group,
-            "previous_preset": self._saved_state,
+            "previous_preset": self._previous_preset(),
             "final_preset": self._current_preset,
         })
         return md
