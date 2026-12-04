@@ -1,0 +1,25 @@
+# Physical Hardware Demo Session Configuration
+# Innovation Core spinning disk microscope
+
+session_name: "raw GCaMP"
+user_name: "RA"
+sample_data_dir: "E:/Kato lab/RA/20261204"
+
+session_parameters:
+  num_samples: 20004 # should be divisible by number of z planes
+  save_samples: true
+  save_metadata: true
+
+# Subject metadata
+subject:
+  subject_id: "test"
+  subject_type: "C. elegans"
+  genotype: "NeuroPAL control"
+  treatment: "NeuroPAL control"
+  condition: "NeuroPAL control"
+  treatment_details:
+    atr_concentration_uM: "0"
+  orientation:
+    nose: "right"
+    vnc: "down"
+  notes: ""
