@@ -1,0 +1,85 @@
+# NeuroPAL Structural Scan IO Configuration
+# Innovation Core spinning disk (Prime BSI + TriggerScope + ASI piezo)
+#
+# Ported from wb-live
+# https://github.com/focolab/wb-live/blob/2e882bed16602e5a9224a087cc89864a68ca97ef/wb-live-v4/lib/MMSubroutines.py#L398
+# On close(), the preset and exposure devices restore their pre-session values,
+# the stage stops its sequence and returns to z=0, and the laser DACs are zeroed
+# (set the imaging laser power again before a live session).
+
+input_devices:
+  - input_device_name: "camera"
+    input_device_type: "camera"
+    input_device_class: "micromanager_camera"
+    # Saves one ImageJ composite hyperstack (ZCYX) with per-channel LUTs.
+    # Channel names/colors come from the channel table in logic_config.yaml.
+    data_interface_class: "multichannel_zstack_data_interface"
+    input_device_parameters:
+      device_properties: null
+      # snapImage per frame; each camera trigger advances the ASI stage ring buffer
+      use_strobed_acquisition: true
+      # 0 = snap back-to-back as fast as possible, like wb-live's snapScan
+      strobe_inter_frame_interval_ms: 0
+
+output_devices:
+  # Z: 40 planes x 1 um centred on the current focus. The ring buffer wraps
+  # after each channel, so every channel's stack covers the same z positions.
+  - output_device_name: "z_stage"
+    output_device_type: "stage"
+    output_device_class: "micromanager_stage"
+    output_device_parameters:
+      z_step_size_um: 1.0
+      num_z_planes: 40
+      ttl_device: "TTL1-8"
+      # if ttl_state is null, we don't start running a state sequence
+      # each channel's TTL state is set by the logic_config.yaml channel_preset
+      ttl_state: null
+
+  # Hardware constraint: move the IL turret off the dual opto/imaging position.
+  # Setting the IL filter wheel to empty makes the motorized condenser hit the
+  # chip tubing, so use the 640 mirror instead. Restored on close.
+  - output_device_name: "il_turret"
+    output_device_type: "filter"
+    output_device_class: "mm_config_group"
+    output_device_parameters:
+      config_group: "Mightex-Setup"
+      initial_preset: "640-Mirror"
+
+  # Laser line + emission filter preset, switched per channel in logic_config.yaml
+  - output_device_name: "channel_preset"
+    output_device_type: "filter"
+    output_device_class: "mm_config_group"
+    output_device_parameters:
+      config_group: "Channel"
+
+  # Camera exposure, switched per channel by the logic
+  - output_device_name: "camera_exposure"
+    output_device_type: "camera_setting"
+    output_device_class: "mm_camera_exposure"
+
+  # Laser powers (TriggerScope DAC volts).
+  # Voltage set in logic_config.yaml.
+  # TTL state in channel_preset determines which laser fires.
+  - output_device_name: "laser_405"
+    output_device_type: "lightsource"
+    output_device_class: "mm_dac_lightsource"
+    output_device_parameters:
+      dac_device: "DAC405"
+      dac_property: "Volts"
+      max_volts: 3.5
+
+  - output_device_name: "laser_488"
+    output_device_type: "lightsource"
+    output_device_class: "mm_dac_lightsource"
+    output_device_parameters:
+      dac_device: "DAC488"
+      dac_property: "Volts"
+      max_volts: 3.5
+
+  - output_device_name: "laser_561"
+    output_device_type: "lightsource"
+    output_device_class: "mm_dac_lightsource"
+    output_device_parameters:
+      dac_device: "DAC561"
+      dac_property: "Volts"
+      max_volts: 3.5

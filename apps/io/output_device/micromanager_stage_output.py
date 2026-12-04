@@ -124,9 +124,15 @@ class MicroManagerStageOutput(BaseOutputDevice):
         self.mmc.stopStageSequence(self._stage_device)
         self.mmc.loadStageSequence(self._stage_device, dv)
         self.mmc.stopPropertySequence(ttl_device, "State")
-        self.mmc.loadPropertySequence(ttl_device, "State", sv)
-        self.mmc.startStageSequence(self._stage_device)
-        self.mmc.startPropertySequence(ttl_device, "State")
+        if ttl_state is not None:
+            self.mmc.loadPropertySequence(ttl_device, "State", sv)
+            self.mmc.startStageSequence(self._stage_device)
+            self.mmc.startPropertySequence(ttl_device, "State")
+        else:
+            # Structural scans (e.g. NeuroPAL): run the stage sequence only and
+            # leave the TTL sequence stopped, so TTL1-8 State stays whatever a
+            # config preset (e.g. "Channel") sets it to.
+            self.mmc.startStageSequence(self._stage_device)
 
         logger.info(
             f"MicroManagerStageOutput '{self.name}' configured: "

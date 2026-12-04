@@ -105,6 +105,21 @@ class TestStrobedAcquisition:
 
         assert cam._next_snap_time == pytest.approx(t0 + 0.1, abs=0.001)
 
+    def test_strobed_zero_interval_snaps_without_pacing(self, caplog):
+        """Interval 0 snaps back-to-back: no sleep and no 'missed interval' warning."""
+        cam = _make_camera(strobed=True, interval_ms=0)
+        cam._acquiring = True
+        cam._next_snap_time = time.perf_counter() - 1.0  # far behind schedule
+
+        cam.mmc.getImage.return_value = np.zeros((4, 4), dtype=np.uint16)
+        with patch("time.sleep") as sleep, caplog.at_level("WARNING"):
+            for _ in range(3):
+                cam._get_input()
+
+        sleep.assert_not_called()
+        assert "missed interval" not in caplog.text
+        assert cam.mmc.snapImage.call_count == 3
+
     def test_strobed_stop_does_not_call_stop_sequence(self):
         cam = _make_camera(strobed=True)
         cam._acquiring = True
