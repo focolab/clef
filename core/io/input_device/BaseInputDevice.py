@@ -62,10 +62,24 @@ class BaseInputDevice:
         self.data_interface = None
         self.io_manager = io_manager
         self.event_log = EventLog()
+        self._saved_state: Any = None
 
     def connect(self):
         """Connect to the input device."""
         pass
+
+    def save_state(self):
+        """Remember the device's pre-session state so restore_state() can put it back.
+
+        Called by IOManager.connect() after connect() and before configure().
+        Subclasses should override ``_save_state()`` instead of this method.
+        """
+        self._saved_state = self._save_state()
+
+    def _save_state(self) -> Any:
+        """Override this to return the state that configure() will change.
+        Return None if there is nothing to restore."""
+        return None
 
     def configure(self):
         """Configure the input device with necessary settings."""
@@ -96,6 +110,28 @@ class BaseInputDevice:
         """Save data via the data interface."""
         if self.data_interface is not None:
             self.data_interface.save_data(**kwargs)
+
+    def restore_state(self):
+        """Put back the state saved by save_state(), so the next session starts
+        from the same hardware state.
+
+        Called by IOManager.close() before close(). Skipped if nothing was saved
+        (e.g. connect() failed before save_state() ran). A failure is logged,
+        not raised, so the remaining devices still restore and close.
+        Subclasses should override ``_restore_state()`` instead of this method.
+        """
+        if self._saved_state is None:
+            return
+        try:
+            self._restore_state(self._saved_state)
+            logger.info(f"{self.name}: restored pre-session state")
+        except Exception as e:
+            logger.warning(f"{self.name}: could not restore pre-session state: {e}")
+        self._saved_state = None
+
+    def _restore_state(self, state: Any):
+        """Override this to apply the state returned by ``_save_state()``."""
+        pass
 
     def close(self):
         """Close the connection to the input device."""

@@ -185,15 +185,18 @@ class IOManager:
     # ------------------------------------------------------------------
 
     def connect(self, name: Optional[str] = None):
-        """Connect devices. If name is given, connect only that device; otherwise connect all."""
+        """Connect devices. If name is given, connect only that device; otherwise
+        connect all, saving each device's pre-session state before configuring it."""
         if name is not None:
             self._get_device(name).connect()
             return
         for dev in self.input_devices.values():
             dev.connect()
+            dev.save_state()
             dev.configure()
         for dev in self.output_devices.values():
             dev.connect()
+            dev.save_state()
             dev.configure()
 
         # Configure data interfaces after all devices are connected
@@ -213,13 +216,18 @@ class IOManager:
             di.configure_sampling(num_samples=num_samples, save_samples=save_samples)
 
     def close(self, name: Optional[str] = None):
-        """Close devices. If name is given, close only that device; otherwise close all."""
+        """Close devices. If name is given, close only that device; otherwise close
+        all. Each device restores its pre-session state before it closes."""
         if name is not None:
-            self._get_device(name).close()
+            dev = self._get_device(name)
+            dev.restore_state()
+            dev.close()
             return
         for dev in self.input_devices.values():
+            dev.restore_state()
             dev.close()
         for dev in self.output_devices.values():
+            dev.restore_state()
             dev.close()
 
     # ------------------------------------------------------------------

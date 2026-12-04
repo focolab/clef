@@ -43,6 +43,32 @@ class MicroManagerCameraInput(BaseInputDevice):
             f"MicroManagerCameraInput '{self.name}' connected to pycromanager Core"
         )
 
+    def _save_state(self) -> Dict[str, Any]:
+        """Return the camera properties and ROI that configure() may change."""
+        cam = self.mmc.getCameraDevice()
+        properties = {}
+        for prop_name in self.config.get("device_properties") or {}:
+            # Like configure(), skip a property the camera doesn't have
+            try:
+                properties[prop_name] = self.mmc.getProperty(cam, prop_name)
+            except Exception as e:
+                logger.warning(f"Could not read camera property {prop_name}: {e}")
+        roi = self.mmc.getROI()
+        return {
+            "properties": properties,
+            "roi": (roi.getX(), roi.getY(), roi.getWidth(), roi.getHeight()),
+        }
+
+    def _restore_state(self, state: Dict[str, Any]):
+        """Stop acquiring, then put back the saved camera properties and ROI."""
+        # The camera rejects property and ROI changes while it is acquiring
+        self.stop_acquisition()
+        cam = self.mmc.getCameraDevice()
+        for prop_name, prop_value in state["properties"].items():
+            self.mmc.setProperty(cam, prop_name, prop_value)
+        # Restore the ROI last, since changing e.g. Binning can reset it
+        self.mmc.setROI(*state["roi"])
+
     def configure(self):
         """Configure camera: ROI, exposure, binning, device properties, buffer."""
         cfg = self.config

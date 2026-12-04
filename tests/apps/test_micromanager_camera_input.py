@@ -146,3 +146,55 @@ class TestContinuousAcquisition:
         cam.mmc.stopSequenceAcquisition.assert_called_once()
         cam.mmc.clearCircularBuffer.assert_called_once()
         cam.mmc.startContinuousSequenceAcquisition.assert_called_once_with(0)
+
+
+class TestStateRestore:
+    """_save_state/_restore_state put back the camera properties and ROI."""
+
+    def _camera_with_props(self, device_properties):
+        cam = _make_camera()
+        cam.config["device_properties"] = device_properties
+        cam.mmc.getCameraDevice.return_value = "Cam"
+        roi = MagicMock()
+        roi.getX.return_value, roi.getY.return_value = 0, 0
+        roi.getWidth.return_value, roi.getHeight.return_value = 2048, 2048
+        cam.mmc.getROI.return_value = roi
+        return cam
+
+    def test_saves_configured_properties_and_roi(self):
+        cam = self._camera_with_props({"Binning": "2x2"})
+        cam.mmc.getProperty.return_value = "1x1"
+
+        state = cam._save_state()
+
+        cam.mmc.getProperty.assert_called_once_with("Cam", "Binning")
+        assert state == {"properties": {"Binning": "1x1"}, "roi": (0, 0, 2048, 2048)}
+
+    def test_skips_unreadable_property(self):
+        cam = self._camera_with_props({"NoSuchProp": "x"})
+        cam.mmc.getProperty.side_effect = RuntimeError("no property")
+
+        state = cam._save_state()
+
+        assert state["properties"] == {}
+
+    def test_restore_stops_acquisition_then_sets_properties_then_roi(self):
+        cam = self._camera_with_props({})
+        cam._acquiring = True
+
+        cam._restore_state({"properties": {"Binning": "1x1"}, "roi": (0, 0, 2048, 2048)})
+
+        names = [c[0] for c in cam.mmc.method_calls]
+        assert names.index("stopSequenceAcquisition") < names.index("setProperty")
+        assert names.index("setProperty") < names.index("setROI")
+        cam.mmc.setProperty.assert_called_once_with("Cam", "Binning", "1x1")
+        cam.mmc.setROI.assert_called_once_with(0, 0, 2048, 2048)
+        assert cam._acquiring is False
+
+    def test_saves_roi_when_device_properties_is_empty_yaml_key(self):
+        # A bare "device_properties:" key in YAML loads as None
+        cam = self._camera_with_props(None)
+
+        state = cam._save_state()
+
+        assert state == {"properties": {}, "roi": (0, 0, 2048, 2048)}
