@@ -77,7 +77,11 @@ class BaseOutputDevice:
 
     def _save_state(self) -> Any:
         """Override this to return the state that configure() and update_output()
-        will change. Return None if there is nothing to restore."""
+        will change. Return None if there is nothing to restore.
+
+        If the state is a dict of update_output() kwargs (e.g. {"exposure_ms": 20.0}),
+        the default ``_restore_state()`` applies it, so no override is needed.
+        """
         return None
 
     def configure(self):
@@ -123,8 +127,13 @@ class BaseOutputDevice:
         self._saved_state = None
 
     def _restore_state(self, state: Any):
-        """Override this to apply the state returned by ``_save_state()``."""
-        pass
+        """Apply the state returned by ``_save_state()``.
+
+        By default, passes it to ``_update_output()`` as kwargs (not to
+        update_output(), so the restore isn't recorded as an output event).
+        Override this when the state isn't update_output() kwargs.
+        """
+        self._update_output(**state)
 
     def close(self):
         """Close the connection to the output device."""

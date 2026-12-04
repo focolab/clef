@@ -443,3 +443,26 @@ class TestDeviceStateRestore:
             dev.save_state()
             assert dev._saved_state is None
             dev.restore_state()
+
+    def test_output_default_restore_passes_state_to_update_output(self):
+        class _Exposure(BaseOutputDevice):
+            device_class = None  # don't register
+
+            def __init__(self):
+                super().__init__("exposure")
+                self.exposure_ms = 20.0
+
+            def _save_state(self):
+                return {"exposure_ms": self.exposure_ms}
+
+            def _update_output(self, exposure_ms):
+                self.exposure_ms = exposure_ms
+
+        dev = _Exposure()
+        dev.save_state()
+        dev.update_output(exposure_ms=150.0)
+        dev.restore_state()
+
+        assert dev.exposure_ms == 20.0
+        # Only the logic-driven update is in the event log, not the restore
+        assert len(dev.event_log.to_dict()["events"]) == 1
