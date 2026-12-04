@@ -3,7 +3,7 @@ Micro-Manager camera exposure output device for CLEF.
 
 Sets the active camera's exposure, so a logic plugin can change it mid-session
 (e.g. per channel in a multichannel scan). Restores the pre-session exposure
-on close.
+via restore_state().
 
 Instantiates its own pycromanager Core object.
 
@@ -30,20 +30,19 @@ class MMCameraExposureOutput(BaseOutputDevice):
     def __init__(self, name: str, config: Dict[str, Any] | None = None, io_manager: Any = None):
         super().__init__(name, config, io_manager=io_manager)
         self.mmc = None
-        self._previous_exposure_ms: Optional[float] = None
 
     def connect(self):
         from pycromanager import Core
         self.mmc = Core(convert_camel_case=False)
         logger.info(f"MMCameraExposureOutput '{self.name}' connected to pycromanager Core")
 
-    def configure(self):
-        # Remember the pre-session exposure so close() can put it back
-        self._previous_exposure_ms = float(self.mmc.getExposure())
-        logger.info(
-            f"MMCameraExposureOutput '{self.name}' configured: "
-            f"previous={self._previous_exposure_ms} ms"
-        )
+    def _save_state(self) -> float:
+        """Return the pre-session exposure in ms."""
+        return float(self.mmc.getExposure())
+
+    def _restore_state(self, state: float):
+        """Set the exposure back to its pre-session value."""
+        self.mmc.setExposure(state)
 
     def _update_output(self, **kwargs):
         """Set exposure to kwargs["exposure_ms"]. A missing 'exposure_ms' raises KeyError."""
@@ -53,14 +52,8 @@ class MMCameraExposureOutput(BaseOutputDevice):
 
     def get_metadata(self) -> Dict[str, Any]:
         md = super().get_metadata()
-        md["previous_exposure_ms"] = self._previous_exposure_ms
+        md["previous_exposure_ms"] = self._saved_state
         return md
 
     def close(self):
-        if self.mmc is not None and self._previous_exposure_ms is not None:
-            try:
-                self.mmc.setExposure(self._previous_exposure_ms)
-                logger.info(f"{self.name}: restored exposure -> {self._previous_exposure_ms} ms")
-            except Exception as e:
-                logger.warning(f"{self.name}: could not restore exposure: {e}")
         logger.info(f"MMCameraExposureOutput '{self.name}' closed")

@@ -3,7 +3,7 @@ Micro-Manager config group output device for CLEF.
 
 Switches a Micro-Manager config group (e.g. "Channel", "Mightex-Setup") to one
 of the presets defined in the Micro-Manager hardware config. Restores the
-preset that was active before the session on close.
+preset that was active before the session via restore_state().
 
 Instantiates its own pycromanager Core object.
 
@@ -33,8 +33,9 @@ class MMConfigGroupOutput(BaseOutputDevice):
     def __init__(self, name: str, config: Dict[str, Any] | None = None, io_manager: Any = None):
         super().__init__(name, config, io_manager=io_manager)
         self.mmc = None
-        self._group: Optional[str] = None
-        self._previous_preset: Optional[str] = None
+        self._group: Optional[str] = self.config.get("config_group")
+        if not self._group:
+            raise ValueError(f"mm_config_group '{self.name}' requires 'config_group'")
         self._current_preset: Optional[str] = None
 
     def connect(self):
@@ -42,24 +43,26 @@ class MMConfigGroupOutput(BaseOutputDevice):
         self.mmc = Core(convert_camel_case=False)
         logger.info(f"MMConfigGroupOutput '{self.name}' connected to pycromanager Core")
 
+    def _save_state(self) -> Optional[str]:
+        """Return the config group's pre-session preset.
+
+        Micro-Manager returns "" when the current properties don't match any
+        preset, leaving nothing to restore. An unknown config_group raises here.
+        """
+        return self.mmc.getCurrentConfig(self._group) or None
+
+    def _restore_state(self, state: str):
+        """Switch back to the pre-session preset."""
+        self._set_preset(state)
+
     def configure(self):
-        cfg = self.config
-        self._group = cfg.get("config_group")
-        if not self._group:
-            raise ValueError(f"mm_config_group '{self.name}' requires 'config_group'")
-
-        # Remember the pre-session preset so close() can put it back. Micro-Manager
-        # returns "" when the current properties don't match any preset, leaving
-        # nothing to restore. An unknown config_group raises here.
-        self._previous_preset = self.mmc.getCurrentConfig(self._group) or None
-
-        initial_preset = cfg.get("initial_preset")
+        initial_preset = self.config.get("initial_preset")
         if initial_preset is not None:
             self._set_preset(initial_preset)
 
         logger.info(
             f"MMConfigGroupOutput '{self.name}' configured: group={self._group}, "
-            f"previous={self._previous_preset!r}, initial={initial_preset!r}"
+            f"previous={self._saved_state!r}, initial={initial_preset!r}"
         )
 
     def _set_preset(self, preset: Any):
@@ -78,16 +81,10 @@ class MMConfigGroupOutput(BaseOutputDevice):
         md = super().get_metadata()
         md.update({
             "config_group": self._group,
-            "previous_preset": self._previous_preset,
+            "previous_preset": self._saved_state,
             "final_preset": self._current_preset,
         })
         return md
 
     def close(self):
-        if self.mmc is not None and self._previous_preset:
-            try:
-                self._set_preset(self._previous_preset)
-                logger.info(f"{self.name}: restored {self._group} -> {self._previous_preset}")
-            except Exception as e:
-                logger.warning(f"{self.name}: could not restore {self._group}: {e}")
         logger.info(f"MMConfigGroupOutput '{self.name}' closed")

@@ -2,7 +2,7 @@
 Tests for the NeuroPAL structural scan app:
   - channel_sequence_logic (sequencing + validation)
   - multichannel_zstack_data_interface (hyperstack saving)
-  - mm_config_group / mm_camera_exposure state restore, mm_dac_lightsource zeroing
+  - mm_config_group / mm_camera_exposure save_state/restore_state, mm_dac_lightsource zeroing
   - micromanager_stage TTL handling
   - end-to-end run of apps/config/neuropal_structural through the real CLEF
     managers/engine against a simulated Micro-Manager core
@@ -64,6 +64,7 @@ class FakeCore:
             ("DAC405", "Volts"): 2.0,
             ("DAC488", "Volts"): 0.5,
             ("DAC561", "Volts"): 0.4,
+            ("TTL1-8", "State"): 18.0,
         }
         self.configs = {"Channel": "488", "Mightex-Setup": "640-SP"}
         self.exposure = 20.0
@@ -124,6 +125,9 @@ class FakeCore:
     # stage / sequences
     def getFocusDevice(self):
         return "ZStage"
+
+    def getPosition(self, dev):
+        return self.position
 
     def setPosition(self, *args):
         self.position = float(args[-1])
@@ -213,8 +217,9 @@ class TestNeuropalStructuralEndToEnd:
         # Live-imaging TTL property sequence was stopped and not restarted
         assert fake_core.prop_seq_running["TTL1-8"] is False
 
-        # Presets and exposure restored; lasers zeroed; stage stopped at z=0
+        # Presets, exposure and TTL State restored; lasers zeroed; stage stopped at z=0
         assert fake_core.configs == {"Channel": "488", "Mightex-Setup": "640-SP"}
+        assert fake_core.props[("TTL1-8", "State")] == 18.0
         assert fake_core.exposure == 20.0
         for dac in ("DAC405", "DAC488", "DAC561"):
             assert fake_core.props[(dac, "Volts")] == 0.0
@@ -371,6 +376,11 @@ class TestMultichannelZStackDataInterface:
 # Output devices
 # ---------------------------------------------------------------------------
 
+def _connect(dev):
+    """Connect a device the way IOManager.connect() does."""
+    dev.connect(); dev.save_state(); dev.configure()
+
+
 def _out_cls(key):
     from core.io.output_device.BaseOutputDevice import BaseOutputDevice
     from core.utils.plugin_discovery import import_plugins_from
@@ -382,36 +392,57 @@ class TestOutputDevices:
 
     def test_dac_default_still_zeroes_on_configure_and_close(self, fake_core):
         dev = _out_cls("mm_dac_lightsource")("l", {"dac_device": "DAC488"})
-        dev.connect(); dev.configure()
+        _connect(dev)
         assert fake_core.props[("DAC488", "Volts")] == 0.0
         dev.update_output(intensity=9)  # clamped
         assert fake_core.props[("DAC488", "Volts")] == 3.5
         dev.close()
         assert fake_core.props[("DAC488", "Volts")] == 0.0
 
+    def test_config_group_restores_previous_preset(self, fake_core):
+        dev = _out_cls("mm_config_group")("c", {"config_group": "Channel", "initial_preset": "561"})
+        _connect(dev)
+        assert fake_core.configs["Channel"] == "561"
+        dev.update_output(preset="405")
+        assert dev.get_metadata()["previous_preset"] == "488"
+        dev.restore_state()
+        assert fake_core.configs["Channel"] == "488"
+
     def test_config_group_skips_restore_when_preset_blank(self, fake_core):
         fake_core.configs["Channel"] = ""
         dev = _out_cls("mm_config_group")("c", {"config_group": "Channel"})
-        dev.connect(); dev.configure()
+        _connect(dev)
         dev.update_output(preset="405")
-        dev.close()
+        dev.restore_state()
         assert fake_core.configs["Channel"] == "405"
+
+    def test_config_group_missing_group_raises_before_hardware(self):
+        with pytest.raises(ValueError, match="requires 'config_group'"):
+            _out_cls("mm_config_group")("c", {})
 
     def test_config_group_missing_preset_kwarg_raises(self, fake_core):
         dev = _out_cls("mm_config_group")("c", {"config_group": "Channel"})
-        dev.connect(); dev.configure()
+        _connect(dev)
         with pytest.raises(KeyError, match="preset"):
             dev.update_output(presets="405")
 
     def test_config_group_int_preset_from_yaml_becomes_str(self, fake_core):
         dev = _out_cls("mm_config_group")("c", {"config_group": "Channel"})
-        dev.connect(); dev.configure()
+        _connect(dev)
         dev.update_output(preset=405)
         assert fake_core.configs["Channel"] == "405"
 
+    def test_camera_exposure_restores_previous_exposure(self, fake_core):
+        dev = _out_cls("mm_camera_exposure")("e", {})
+        _connect(dev)
+        dev.update_output(exposure_ms=150)
+        assert fake_core.exposure == 150.0
+        dev.restore_state()
+        assert fake_core.exposure == 20.0
+
     def test_camera_exposure_missing_kwarg_raises(self, fake_core):
         dev = _out_cls("mm_camera_exposure")("e", {})
-        dev.connect(); dev.configure()
+        _connect(dev)
         with pytest.raises(KeyError, match="exposure_ms"):
             dev.update_output(exposure=150)
 
@@ -419,5 +450,5 @@ class TestOutputDevices:
         fake_core.prop_seq_running["TTL1-8"] = False
         dev = _out_cls("micromanager_stage")(
             "z", {"num_z_planes": 3, "z_step_size_um": 1, "ttl_device": "TTL1-8", "ttl_state": "18"})
-        dev.connect(); dev.configure()
+        _connect(dev)
         assert fake_core.prop_seq_running["TTL1-8"] is True
