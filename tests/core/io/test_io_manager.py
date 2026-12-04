@@ -300,3 +300,146 @@ class TestIOManagerSaveData:
     def test_save_data_missing_raises(self, io_manager):
         with pytest.raises(KeyError, match="No input device named"):
             io_manager.save_data(name="nonexistent")
+
+
+# ---------------------------------------------------------------------------
+# Pre-session state: save_state / restore_state
+# ---------------------------------------------------------------------------
+
+class _StatefulOutput(BaseOutputDevice):
+    """Output device that records lifecycle calls and saves a fixed state."""
+
+    device_class = None  # don't register
+
+    def __init__(self, name, calls, state="saved", fail_restore=False):
+        super().__init__(name)
+        self.calls = calls
+        self.state = state
+        self.fail_restore = fail_restore
+        self.restored = None
+
+    def connect(self):
+        self.calls.append(f"{self.name}.connect")
+
+    def _save_state(self):
+        self.calls.append(f"{self.name}.save_state")
+        return self.state
+
+    def configure(self):
+        self.calls.append(f"{self.name}.configure")
+
+    def _restore_state(self, state):
+        self.calls.append(f"{self.name}.restore_state")
+        if self.fail_restore:
+            raise RuntimeError("restore failed")
+        self.restored = state
+
+    def close(self):
+        self.calls.append(f"{self.name}.close")
+
+
+class _StatefulInput(BaseInputDevice):
+    """Input device that records lifecycle calls and saves a fixed state."""
+
+    device_class = None  # don't register
+
+    def __init__(self, name, calls):
+        super().__init__(name)
+        self.calls = calls
+
+    def connect(self):
+        self.calls.append(f"{self.name}.connect")
+
+    def _save_state(self):
+        self.calls.append(f"{self.name}.save_state")
+        return "saved"
+
+    def configure(self):
+        self.calls.append(f"{self.name}.configure")
+
+    def _restore_state(self, state):
+        self.calls.append(f"{self.name}.restore_state")
+
+    def close(self):
+        self.calls.append(f"{self.name}.close")
+
+
+class TestDeviceStateRestore:
+
+    @pytest.fixture
+    def calls(self):
+        return []
+
+    @pytest.fixture
+    def stateful_io(self, io_manager, calls):
+        io_manager.input_devices = {"cam": _StatefulInput("cam", calls)}
+        io_manager.data_interfaces = {}
+        io_manager.output_devices = {
+            "a": _StatefulOutput("a", calls),
+            "b": _StatefulOutput("b", calls),
+        }
+        return io_manager
+
+    def test_connect_saves_state_before_configure(self, stateful_io, calls):
+        stateful_io.connect()
+        assert calls == [
+            "cam.connect", "cam.save_state", "cam.configure",
+            "a.connect", "a.save_state", "a.configure",
+            "b.connect", "b.save_state", "b.configure",
+        ]
+
+    def test_close_restores_state_before_close(self, stateful_io, calls):
+        stateful_io.connect()
+        calls.clear()
+        stateful_io.close()
+        assert calls == [
+            "cam.restore_state", "cam.close",
+            "a.restore_state", "a.close",
+            "b.restore_state", "b.close",
+        ]
+        assert stateful_io.output_devices["a"].restored == "saved"
+
+    def test_close_by_name_restores_state(self, stateful_io, calls):
+        stateful_io.connect()
+        calls.clear()
+        stateful_io.close("a")
+        assert calls == ["a.restore_state", "a.close"]
+
+    def test_restore_skipped_when_nothing_saved(self, stateful_io, calls):
+        # e.g. a run that failed before IOManager.connect() reached these devices
+        stateful_io.close()
+        assert "a.restore_state" not in calls
+        assert "a.close" in calls
+
+    def test_restore_skipped_when_save_returns_none(self, calls):
+        dev = _StatefulOutput("a", calls, state=None)
+        dev.save_state()
+        dev.restore_state()
+        assert "a.restore_state" not in calls
+
+    def test_restore_runs_once(self, calls):
+        dev = _StatefulOutput("a", calls)
+        dev.save_state()
+        dev.restore_state()
+        dev.restore_state()
+        assert calls.count("a.restore_state") == 1
+
+    def test_restore_failure_is_logged_and_others_still_close(
+        self, stateful_io, calls, caplog
+    ):
+        stateful_io.output_devices["a"].fail_restore = True
+        stateful_io.connect()
+        calls.clear()
+        stateful_io.close()
+        assert calls == [
+            "cam.restore_state", "cam.close",
+            "a.restore_state", "a.close",
+            "b.restore_state", "b.close",
+        ]
+        assert "could not restore pre-session state" in caplog.text
+
+    def test_base_devices_have_nothing_to_restore(self):
+        for dev in (BaseInputDevice(name="in"), BaseOutputDevice(name="out")):
+            dev.save_state()
+            assert dev._saved_state is None
+            dev.restore_state()

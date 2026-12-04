@@ -15,6 +15,9 @@ from core.io.output_device.BaseOutputDevice import BaseOutputDevice
 
 logger = logging.getLogger(__name__)
 
+# How far from 0 the z stage may read at the start of a run, in um
+Z_ZERO_TOLERANCE_UM = 0.1
+
 
 class MicroManagerStageOutput(BaseOutputDevice):
     """Output device that configures a Micro-Manager z-stage with a position buffer."""
@@ -28,10 +31,53 @@ class MicroManagerStageOutput(BaseOutputDevice):
         self._stage_device = None
 
     def connect(self):
-        """Instantiate pycromanager Core connection."""
+        """Instantiate pycromanager Core connection and check the stage is at z=0."""
         from pycromanager import Core
         self.mmc = Core(convert_camel_case=False)
         logger.info(f"MicroManagerStageOutput '{self.name}' connected to pycromanager Core")
+        self._check_at_zero()
+
+    def _check_at_zero(self):
+        """Raise if the z stage is not at 0, since every run starts from z=0.
+
+        Runs in connect(), before save_state(), so a refused run leaves the
+        stage where it is.
+        """
+        stage_device = self.mmc.getFocusDevice()
+        z = self.mmc.getPosition(stage_device)
+        if abs(z) > Z_ZERO_TOLERANCE_UM:
+            raise RuntimeError(
+                f"{self.name}: {stage_device} is at z={z} um. Set it to 0 in "
+                f"Micro-Manager and refocus with the coarse focus before starting a run."
+            )
+
+    def _save_state(self) -> Optional[Dict[str, Any]]:
+        """Return the TTL State that configure() will change.
+
+        None for a single plane, since configure() then changes nothing.
+        """
+        if self.config.get("num_z_planes", 1) <= 1:
+            return None
+        ttl_device = self.config.get("ttl_device")
+        return {
+            "stage_device": self.mmc.getFocusDevice(),
+            "ttl_device": ttl_device,
+            "ttl_state": self.mmc.getProperty(ttl_device, "State") if ttl_device else None,
+        }
+
+    def _restore_state(self, state: Dict[str, Any]):
+        """Stop the stage and TTL sequences, return the stage to z=0, and put
+        back the saved TTL State."""
+        stage_device = state["stage_device"]
+        self.mmc.stopStageSequence(stage_device)
+        self.mmc.waitForDevice(stage_device)
+        self.mmc.setPosition(stage_device, 0)
+        self.mmc.waitForDevice(stage_device)
+
+        ttl_device = state["ttl_device"]
+        if ttl_device:
+            self.mmc.stopPropertySequence(ttl_device, "State")
+            self.mmc.setProperty(ttl_device, "State", state["ttl_state"])
 
     def configure(self):
         """Upload z-position buffer and TTL property sequences to ASI stage."""
@@ -92,21 +138,6 @@ class MicroManagerStageOutput(BaseOutputDevice):
         pass
 
     def close(self):
-        """Stop stage sequence, return to z=0, stop TTL sequence."""
-        if self.mmc is None or self._stage_device is None:
-            return
-
-        cfg = self.config
-        ttl_device = cfg.get("ttl_device")
-
-        try:
-            self.mmc.stopStageSequence(self._stage_device)
-            self.mmc.waitForDevice(self._stage_device)
-            self.mmc.setPosition(self._stage_device, 0)
-            self.mmc.waitForDevice(self._stage_device)
-            if ttl_device:
-                self.mmc.stopPropertySequence(ttl_device, "State")
-        except Exception as e:
-            logger.warning(f"Error during stage close: {e}")
-
+        """Nothing to close; restore_state() already stopped the sequences and
+        moved the stage back."""
         logger.info(f"MicroManagerStageOutput '{self.name}' closed")
