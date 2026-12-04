@@ -40,6 +40,12 @@ demos = [
     "pyopengl-accelerate>=3.1",
 ]
 
+# What the test suite needs; hardware libraries (e.g. pycromanager) are mocked
+test = [
+    "pytest>=7.0",
+    "tifffile>=2023.7.0",
+]
+
 all = [
     "clef[demos]",
     "pytest>=7.0",
