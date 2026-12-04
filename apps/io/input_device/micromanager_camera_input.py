@@ -47,7 +47,7 @@ class MicroManagerCameraInput(BaseInputDevice):
         """Return the camera properties and ROI that configure() may change."""
         cam = self.mmc.getCameraDevice()
         properties = {}
-        for prop_name in self.config.get("device_properties", {}):
+        for prop_name in self.config.get("device_properties") or {}:
             # Like configure(), skip a property the camera doesn't have
             try:
                 properties[prop_name] = self.mmc.getProperty(cam, prop_name)

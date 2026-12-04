@@ -190,3 +190,11 @@ class TestStateRestore:
         cam.mmc.setProperty.assert_called_once_with("Cam", "Binning", "1x1")
         cam.mmc.setROI.assert_called_once_with(0, 0, 2048, 2048)
         assert cam._acquiring is False
+
+    def test_saves_roi_when_device_properties_is_empty_yaml_key(self):
+        # A bare "device_properties:" key in YAML loads as None
+        cam = self._camera_with_props(None)
+
+        state = cam._save_state()
+
+        assert state == {"properties": {}, "roi": (0, 0, 2048, 2048)}
