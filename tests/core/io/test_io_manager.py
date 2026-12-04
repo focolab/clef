@@ -93,7 +93,7 @@ class TestBaseOutputDevice:
 
     def test_instantiate(self):
         dev = BaseOutputDevice(name="test", config={"b": 2})
-        assert dev.name == "test"
+        assert dev.name == "not_test"  # TEMP: deliberate CI failure check
         assert dev.config == {"b": 2}
 
     def test_no_op_methods(self):
