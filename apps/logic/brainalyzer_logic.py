@@ -123,20 +123,23 @@ class BrainalyzerLogic(BaseClosedLoopLogic):
 
         # Timed full-field stimulation
         self.session_vols = self._session_vols()
-        self.auto_stim = self._parse_auto_stim(cfg.get("auto_stim"))
+        raw_auto_stim = cfg.get("auto_stim") or {}
+        # None when auto_stim is off
+        self.auto_stim = (
+            self._parse_auto_stim(raw_auto_stim)
+            if raw_auto_stim.get("enabled", False)
+            else None
+        )
         self.auto_stim_next = 0  # index in auto_stim["pulses"] of the next pulse
 
     PULSE_KEYS = ("start_vol", "duration_vols", "intensity", "light_source")
 
-    def _parse_auto_stim(self, raw: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-        """Validate logic_parameters.auto_stim. Returns None when it is off,
-        otherwise {"pulses": [...]} with every pulse's fields filled in.
+    def _parse_auto_stim(self, raw: Dict[str, Any]) -> Dict[str, Any]:
+        """Validate an enabled logic_parameters.auto_stim. Returns
+        {"pulses": [...]} with every pulse's fields filled in.
 
         Runs in __init__, so a bad config fails before any hardware is touched.
         """
-        if not raw or not raw.get("enabled", False):
-            return None
-
         unknown = set(raw) - {"enabled", "pulses", *self.PULSE_KEYS[1:]}
         if unknown:
             raise ValueError(f"{self.name}: unknown auto_stim keys {sorted(unknown)}")
