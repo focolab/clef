@@ -56,6 +56,8 @@ class BrainalyzerWorker(Process):
         self.GUI_mode = self.vis_args.get("GUI_mode", "neural_imaging")
         self.camera_binning = self.vis_args.get("camera_binning", "1x1")
         self.gui_screenshot_freq = self.vis_args.get("gui_screenshot_freq", 0)
+        # A timed schedule (BrainalyzerLogic auto_stim) replaces manual stimulation
+        self.auto_stim_enabled = bool(self.vis_args.get("auto_stim_enabled", False))
         self.num_rois_added = 0
         self.stim_cmap_list = [np.array((255, 0, 0), dtype=np.uint8)]
         self.shared_frame_memory_list = []
@@ -235,6 +237,12 @@ class BrainalyzerWorker(Process):
         )
         self.pulse_full_field_button.clicked.connect(self.pulse_full_field)
         stim_layout.addWidget(self.pulse_full_field_button)
+
+        if self.auto_stim_enabled:
+            for button in (self.pulse_stimulus_rois_button, self.pulse_full_field_button):
+                button.setEnabled(False)
+                button.setToolTip("Disabled: auto_stim is running a timed pulse schedule")
+            self.change_stim_buttons_color(False)
 
         stim_layout.addStretch()
         stim_group.setLayout(stim_layout)

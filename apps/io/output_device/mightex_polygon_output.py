@@ -95,6 +95,7 @@ class MightexPolygonOutput(BaseOutputDevice):
 
         Keyword Args:
             action: "upload_mask" (default) reads shm buffer and uploads.
+                    "full_field" fills the shm buffer with 255 and uploads it.
                     "blank" sets all SLM pixels to 0.
         """
         action = kwargs.get("action", "upload_mask")
@@ -105,6 +106,9 @@ class MightexPolygonOutput(BaseOutputDevice):
                 self._mask_array[:] = 0
             logger.debug("Blanked polygon SLM")
             return
+
+        if action == "full_field" and self._mask_array is not None:
+            self._mask_array[:] = 255
 
         # Default: upload current mask from shared memory
         if self._mask_array is not None and self.slm_device is not None:
