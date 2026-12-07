@@ -137,13 +137,13 @@ def test_light_source_defaults_to_default_light_source():
 # Session length (session num_samples)
 # ---------------------------------------------------------------------------
 
-def test_warns_about_pulses_the_session_end_skips_or_cuts_short(caplog):
+def test_warns_about_pulses_that_end_after_the_session(caplog):
     # 10-volume session: pulse 1 is on through volume 11, pulse 2 starts after the end
     pulses = [{"start_vol": 3}, {"start_vol": 7, "duration_vols": 5}, {"start_vol": 13}]
     with caplog.at_level("WARNING"):
         logic = make_logic(auto(pulses), num_samples=10 * NZ)
-    assert "pulses [2] start at or after volume 10" in caplog.text
-    assert "pulses [1] are still on when the session ends after volume 9" in caplog.text
+    assert "pulses [2] start after volume 9" in caplog.text
+    assert "pulses [1] end after volume 9" in caplog.text
 
     updates = run(logic, 10 * NZ)
     assert light_changes(updates) == [(3 * NZ, 50), (5 * NZ, 0), (7 * NZ, 50)]

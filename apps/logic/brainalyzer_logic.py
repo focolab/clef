@@ -32,7 +32,7 @@ Each pulse turns the light on just before the first frame of start_vol and
 off just before the first frame of start_vol + duration_vols, so it covers
 whole volumes. Pulses must leave at least one dark volume between them.
 Pulses due at or after the session's end (session num_samples) are not
-started, and a warning at startup lists them and any pulse the end cuts short.
+started. A warning at startup lists them and any pulse the end cuts short.
 
 Pulses are logged in stim_param_list with event_type "auto-full-field".
 
@@ -134,36 +134,36 @@ class BrainalyzerLogic(BaseClosedLoopLogic):
 
     PULSE_KEYS = ("start_vol", "duration_vols", "intensity", "light_source")
 
-    def _parse_auto_stim(self, raw: Dict[str, Any]) -> Dict[str, Any]:
+    def _parse_auto_stim(self, raw_config: Dict[str, Any]) -> Dict[str, Any]:
         """Validate an enabled logic_parameters.auto_stim. Returns
         {"pulses": [...]} with every pulse's fields filled in.
 
         Runs in __init__, so a bad config fails before any hardware is touched.
         """
-        unknown = set(raw) - {"enabled", "pulses", *self.PULSE_KEYS[1:]}
-        if unknown:
-            raise ValueError(f"{self.name}: unknown auto_stim keys {sorted(unknown)}")
+        unknown_keys = set(raw_config) - {"enabled", "pulses", *self.PULSE_KEYS[1:]}
+        if unknown_keys:
+            raise ValueError(f"{self.name}: unknown auto_stim keys {sorted(unknown_keys)}")
 
-        raw_pulses = raw.get("pulses")
+        raw_pulses = raw_config.get("pulses")
         if not isinstance(raw_pulses, list) or not raw_pulses:
             raise ValueError(f"{self.name}: auto_stim.pulses must be a non-empty list")
 
         defaults = {
-            "duration_vols": raw.get("duration_vols"),
-            "intensity": raw.get("intensity"),
-            "light_source": raw.get("light_source", self.default_light_source),
+            "duration_vols": raw_config.get("duration_vols"),
+            "intensity": raw_config.get("intensity"),
+            "light_source": raw_config.get("light_source", self.default_light_source),
         }
 
         pulses = []
-        for i, rp in enumerate(raw_pulses):
+        for i, raw_pulse in enumerate(raw_pulses):
             where = f"{self.name}: auto_stim.pulses[{i}]"
-            if not isinstance(rp, dict):
-                raise ValueError(f"{where} must be a mapping like {{start_vol: 30}}, got {rp!r}")
-            unknown = set(rp) - set(self.PULSE_KEYS)
-            if unknown:
-                raise ValueError(f"{where}: unknown keys {sorted(unknown)}")
+            if not isinstance(raw_pulse, dict):
+                raise ValueError(f"{where} must be a mapping like {{start_vol: 30}}, got {raw_pulse!r}")
+            unknown_keys = set(raw_pulse) - set(self.PULSE_KEYS)
+            if unknown_keys:
+                raise ValueError(f"{where}: unknown keys {sorted(unknown_keys)}")
 
-            pulse = {**defaults, **rp}
+            pulse = {**defaults, **raw_pulse}
             missing = [k for k in self.PULSE_KEYS if pulse.get(k) is None]
             if missing:
                 raise ValueError(
@@ -197,21 +197,24 @@ class BrainalyzerLogic(BaseClosedLoopLogic):
                 )
 
         if self.session_vols is not None:
-            end = self.session_vols
-            never = [i for i, p in enumerate(pulses) if p["start_vol"] >= end]
-            cut = [
-                i for i, p in enumerate(pulses)
-                if p["start_vol"] < end < p["start_vol"] + p["duration_vols"]
+            out_of_bounds_pulses = [
+                i for i, p in enumerate(pulses) if p["start_vol"] >= self.session_vols
             ]
-            if never:
+            partially_out_of_bounds_pulses = [
+                i for i, p in enumerate(pulses)
+                if p["start_vol"] < self.session_vols < p["start_vol"] + p["duration_vols"]
+            ]
+            if out_of_bounds_pulses:
                 logger.warning(
-                    f"{self.name}: auto_stim pulses {never} start at or after volume {end}, "
-                    f"when the session ends (num_samples); they will not run"
+                    f"{self.name}: auto_stim pulses {out_of_bounds_pulses} start after volume "
+                    f"{self.session_vols - 1}, when the session ends (num_samples); they "
+                    f"will not run"
                 )
-            if cut:
+            if partially_out_of_bounds_pulses:
                 logger.warning(
-                    f"{self.name}: auto_stim pulses {cut} are still on when the session "
-                    f"ends after volume {end - 1}; they will be cut short"
+                    f"{self.name}: auto_stim pulses {partially_out_of_bounds_pulses} end after "
+                    f"volume {self.session_vols - 1}, when the session ends (num_samples); "
+                    f"they will be cut short"
                 )
 
         logger.info(
@@ -233,13 +236,14 @@ class BrainalyzerLogic(BaseClosedLoopLogic):
 
     def _check_intensity(self, where: str, pulse: Dict[str, Any]):
         """Raise if the intensity is outside the light source's configured range."""
-        meta = next(
+        light_source_config = next(
             (ls for ls in self.light_sources if ls.get("name") == pulse["light_source"]),
             None,
         )
-        if meta is None:
+        if light_source_config is None:
             return
-        lo, hi = meta.get("intensity_min"), meta.get("intensity_max")
+        lo = light_source_config.get("intensity_min")
+        hi = light_source_config.get("intensity_max")
         if (lo is not None and pulse["intensity"] < lo) or (
             hi is not None and pulse["intensity"] > hi
         ):
@@ -561,14 +565,13 @@ class BrainalyzerLogic(BaseClosedLoopLogic):
             f"(frames {stim_on}-{stim_off - 1}, {light_source}={intensity})"
         )
 
-        # Upload the full-field mask before turning the light on. Skip devices
-        # that aren't configured (e.g. playback), as IOManager would log them
-        # as critical errors.
+        # Upload the full-field mask before turning the light on
         updates = {
             "polygon": {"action": "full_field"},
             light_source: {"intensity": intensity},
         }
-        return {k: v for k, v in updates.items() if k in self.output_devices} or None
+        updates = {k: v for k, v in updates.items() if k in self.output_devices}
+        return updates if updates else None
 
     def get_metadata(self) -> Dict[str, Any]:
         """Return metadata including stimulus event log."""
