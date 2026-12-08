@@ -13,6 +13,7 @@ import logging
 from typing import Any, ClassVar, Dict, Optional, Type
 
 from core.utils.event_log import EventLog
+from core.utils.registry import register_class
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +29,7 @@ class BaseClosedLoopLogic:
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
         if cls.logic_class is not None:
-            BaseClosedLoopLogic._registry[cls.logic_class] = cls
+            register_class(BaseClosedLoopLogic._registry, cls.logic_class, cls, "Logic")
             logger.debug(f"Registered logic: {cls.logic_class} -> {cls.__name__}")
 
     @classmethod

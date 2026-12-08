@@ -2,38 +2,51 @@
 IOManager for CLEF.
 
 Responsible for:
-1. Scanning apps/io directories to discover user-defined device subclasses
+1. Scanning the io/ folders of the apps directories (CLEF's apps/ and any
+   added with CLEF_APPS_PATH or --apps-dir) to discover device subclasses
 2. Instantiating input and output devices from IOConfig
 3. Providing access to device instances by name
 """
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 from core.io.input_device.BaseInputDevice import BaseInputDevice
 from core.io.input_device.BaseDataInterface import BaseDataInterface
 from core.io.output_device.BaseOutputDevice import BaseOutputDevice
 from core.config.config_manager import ConfigManager
+from core.utils.apps_dirs import resolve_apps_dirs
 from core.utils.plugin_discovery import import_plugins_from
 
 logger = logging.getLogger(__name__)
 
-# Default location for user device modules
+# CLEF's built-in device modules
 APPS_IO_DIR = Path(__file__).resolve().parent.parent.parent / "apps" / "io"
 
 
 class IOManager:
-    """Loads device plugins from apps/io and instantiates devices from config."""
+    """Loads device plugins from the apps directories and instantiates devices from config.
+
+    apps_dirs: apps directories to load io/ from. Default: resolve_apps_dirs(),
+        i.e. CLEF's apps/ plus CLEF_APPS_PATH.
+    apps_io_dir: load only this io/ directory instead (used by tests).
+    """
 
     def __init__(
         self,
         config_manager: ConfigManager,
         apps_io_dir: Optional[Path] = None,
+        apps_dirs: Optional[Sequence[Path]] = None,
     ):
         self.config_manager = config_manager
         self.io_config = config_manager.io_config
-        self.apps_io_dir = Path(apps_io_dir) if apps_io_dir else APPS_IO_DIR
+        if apps_io_dir is not None:
+            self.apps_io_dirs: List[Path] = [Path(apps_io_dir)]
+        else:
+            if apps_dirs is None:
+                apps_dirs = resolve_apps_dirs()
+            self.apps_io_dirs = [Path(d) / "io" for d in apps_dirs]
 
         self.input_devices: Dict[str, BaseInputDevice] = {}
         self.output_devices: Dict[str, BaseOutputDevice] = {}
@@ -47,9 +60,10 @@ class IOManager:
     # ------------------------------------------------------------------
 
     def _discover_plugins(self):
-        """Import all .py modules in apps/io/input_device and apps/io/output_device."""
-        self._import_modules_from(self.apps_io_dir / "input_device")
-        self._import_modules_from(self.apps_io_dir / "output_device")
+        """Import all .py modules in each io/input_device and io/output_device."""
+        for io_dir in self.apps_io_dirs:
+            self._import_modules_from(io_dir / "input_device")
+            self._import_modules_from(io_dir / "output_device")
 
     @staticmethod
     def _import_modules_from(directory: Path):

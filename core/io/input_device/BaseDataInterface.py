@@ -15,6 +15,7 @@ The base class is fully instantiable with no-op implementations.
 import logging
 from typing import Any, ClassVar, Dict, Optional, Type
 import numpy as np
+from core.utils.registry import register_class
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +31,9 @@ class BaseDataInterface:
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
         if cls.data_interface_class is not None:
-            BaseDataInterface._registry[cls.data_interface_class] = cls
+            register_class(
+                BaseDataInterface._registry, cls.data_interface_class, cls, "Data interface"
+            )
             logger.debug(f"Registered data interface: {cls.data_interface_class} -> {cls.__name__}")
 
     @classmethod

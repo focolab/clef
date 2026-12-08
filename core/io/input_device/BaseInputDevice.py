@@ -13,6 +13,7 @@ import logging
 from typing import ClassVar, Dict, Optional, Type, Any
 
 from core.utils.event_log import EventLog
+from core.utils.registry import register_class
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +30,7 @@ class BaseInputDevice:
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
         if cls.device_class is not None:
-            BaseInputDevice._registry[cls.device_class] = cls
+            register_class(BaseInputDevice._registry, cls.device_class, cls, "Input device")
             logger.debug(f"Registered input device: {cls.device_class} -> {cls.__name__}")
 
     @classmethod

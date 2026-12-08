@@ -210,7 +210,32 @@ apps/
     your_app_name/   ← your three YAML configs
 ```
 
-`clef` auto-discovers any class with a `device_class`, `data_interface_class`, or `logic_class` ClassVar at startup — no registration step needed.
+`clef` auto-discovers any class with a `device_class`, `data_interface_class`, or `logic_class` ClassVar at startup — no registration step needed. Each key must be unique across all loaded apps; `clef` stops with an error if two files define the same one.
+
+### Keeping your app in its own repository
+
+Your app doesn't have to live inside the `clef` repository. Any directory with the same layout as `apps/` (all parts optional) is an *apps directory*:
+
+```
+my-clef-apps/
+  config/your_app_name/  ← your three YAML configs
+  io/input_device/
+  io/output_device/
+  logic/
+```
+
+Point `clef` at it with `--apps-dir` or the `CLEF_APPS_PATH` environment variable (separate several directories with `:`, or `;` on Windows). `clef`'s built-in `apps/` is always loaded too, so the demos keep working and your app can use the built-in devices:
+
+```bash
+clef --apps-dir ~/my-clef-apps your_app_name
+
+# or set it once, e.g. in your shell profile
+export CLEF_APPS_PATH=~/my-clef-apps
+clef your_app_name
+clef limit_cycle
+```
+
+If the same app name is found in more than one apps directory, `clef` asks you to be more specific rather than picking one.
 
 ## Step 6: Run your app with the `clef` CLI
 
