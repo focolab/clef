@@ -104,3 +104,30 @@ def test_connect_checks_z():
         stage.connect()
     # Refused before save_state(), so close() won't restore (move) anything
     assert stage._saved_state is None
+
+
+def _configure(ttl_state):
+    stage = MicroManagerStageOutput(
+        name="z_stage",
+        config={"num_z_planes": 3, "z_step_size_um": 1.0, "ttl_device": "TTL1-8", "ttl_state": ttl_state},
+    )
+    stage.mmc = MagicMock()
+    stage.mmc.getFocusDevice.return_value = "ZStage"
+    stage.configure()
+    return stage.mmc
+
+
+def test_configure_with_ttl_state_runs_the_ttl_sequence():
+    mmc = _configure("18")
+    mmc.startStageSequence.assert_called_once_with("ZStage")
+    mmc.loadPropertySequence.assert_called_once()
+    mmc.startPropertySequence.assert_called_once_with("TTL1-8", "State")
+
+
+def test_configure_without_ttl_state_leaves_the_ttl_sequence_stopped():
+    # Structural scans: TTL1-8 State is left to whatever a config preset sets
+    mmc = _configure(None)
+    mmc.startStageSequence.assert_called_once_with("ZStage")
+    mmc.stopPropertySequence.assert_called_once_with("TTL1-8", "State")
+    mmc.loadPropertySequence.assert_not_called()
+    mmc.startPropertySequence.assert_not_called()
