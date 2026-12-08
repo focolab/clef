@@ -2,7 +2,8 @@
 LogicManager for CLEF.
 
 Responsible for:
-1. Scanning apps/logic/ to discover user-defined logic subclasses
+1. Scanning the logic/ folders of the apps directories (CLEF's apps/ and any
+   added with CLEF_APPS_PATH or --apps-dir) to discover logic subclasses
 2. Instantiating logic algorithms from ClosedLoopLogicConfig
 3. Resolving output device references via IOManager
 4. Providing access to logic instances by name
@@ -10,32 +11,44 @@ Responsible for:
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 from core.logic.BaseClosedLoopLogic import BaseClosedLoopLogic
 from core.config.config_manager import ConfigManager
 from core.io.io_manager import IOManager
+from core.utils.apps_dirs import resolve_apps_dirs
 from core.utils.plugin_discovery import import_plugins_from
 
 logger = logging.getLogger(__name__)
 
-# Default location for user logic modules
+# CLEF's built-in logic modules
 APPS_LOGIC_DIR = Path(__file__).resolve().parent.parent.parent / "apps" / "logic"
 
 
 class LogicManager:
-    """Loads logic plugins from apps/logic and instantiates algorithms from config."""
+    """Loads logic plugins from the apps directories and instantiates algorithms from config.
+
+    apps_dirs: apps directories to load logic/ from. Default: resolve_apps_dirs(),
+        i.e. CLEF's apps/ plus CLEF_APPS_PATH.
+    apps_logic_dir: load only this logic/ directory instead (used by tests).
+    """
 
     def __init__(
         self,
         config_manager: ConfigManager,
         io_manager: IOManager,
         apps_logic_dir: Optional[Path] = None,
+        apps_dirs: Optional[Sequence[Path]] = None,
     ):
         self.config_manager = config_manager
         self.logic_config = config_manager.logic_config
         self.io_manager = io_manager
-        self.apps_logic_dir = Path(apps_logic_dir) if apps_logic_dir else APPS_LOGIC_DIR
+        if apps_logic_dir is not None:
+            self.apps_logic_dirs: List[Path] = [Path(apps_logic_dir)]
+        else:
+            if apps_dirs is None:
+                apps_dirs = resolve_apps_dirs()
+            self.apps_logic_dirs = [Path(d) / "logic" for d in apps_dirs]
 
         self.logic_instances: Dict[str, BaseClosedLoopLogic] = {}
 
@@ -47,8 +60,9 @@ class LogicManager:
     # ------------------------------------------------------------------
 
     def _discover_plugins(self):
-        """Import all .py modules in apps/logic/ to trigger __init_subclass__ registration."""
-        self._import_modules_from(self.apps_logic_dir)
+        """Import all .py modules in each logic/ directory to trigger registration."""
+        for logic_dir in self.apps_logic_dirs:
+            self._import_modules_from(logic_dir)
 
     @staticmethod
     def _import_modules_from(directory: Path):
