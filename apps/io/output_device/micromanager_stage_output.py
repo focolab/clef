@@ -95,10 +95,10 @@ class MicroManagerStageOutput(BaseOutputDevice):
             logger.info(f"MicroManagerStageOutput '{self.name}': single plane, no buffer upload needed")
             return
 
-        # Ensure z_step is nonzero to avoid stage hang
-        if z_step == 0:
-            z_step = 1.0
-            logger.warning("z_step was 0, setting to 1 to avoid hanging")
+        if z_step <= 0:
+            raise ValueError(
+                f"{self.name}: z_step_size_um must be > 0, got {z_step}"
+            )
 
         # Compute symmetric z range around 0
         z_start = -(num_z_planes - 1) * z_step / 2
