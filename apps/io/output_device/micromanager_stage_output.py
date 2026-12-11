@@ -11,6 +11,8 @@ Instantiates its own pycromanager Core object.
 import logging
 from typing import Any, ClassVar, Dict, Optional
 
+import numpy as np
+
 from core.io.output_device.BaseOutputDevice import BaseOutputDevice
 
 logger = logging.getLogger(__name__)
@@ -107,14 +109,10 @@ class MicroManagerStageOutput(BaseOutputDevice):
         # Build position and TTL vectors
         dv = JavaObject("mmcorej.DoubleVector")
         sv = JavaObject("mmcorej.StrVector")
-        z_positions = []
-
-        z = z_start
-        while z <= z_end:
+        z_positions = np.linspace(z_start, z_end, num_z_planes).tolist()
+        for z in z_positions:
             dv.add(z)
-            z_positions.append(z)
             sv.add(str(ttl_state))
-            z += z_step
 
         logger.info(f"Uploading {len(z_positions)} z-positions to ASI stage: {z_positions}")
 
