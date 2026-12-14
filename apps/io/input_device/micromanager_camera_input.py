@@ -176,6 +176,11 @@ class MicroManagerCameraInput(BaseInputDevice):
         """Return current ROI as (x, y, width, height)."""
         return self._roi
 
+    def get_pixel_size_um(self) -> float:
+        """Return the pixel size in um from Micro-Manager's active pixel size
+        calibration, adjusted for binning. 0 if no calibration matches."""
+        return self.mmc.getPixelSizeUm()
+
     def clear_buffer(self):
         """Clear the circular buffer."""
         self.mmc.clearCircularBuffer()
