@@ -388,14 +388,14 @@ class TestDeviceStateRestore:
             "b.connect", "b.save_state", "b.configure",
         ]
 
-    def test_close_restores_state_before_close(self, stateful_io, calls):
+    def test_close_restores_state_before_close_in_reverse(self, stateful_io, calls):
         stateful_io.connect()
         calls.clear()
         stateful_io.close()
         assert calls == [
             "cam.restore_state", "cam.close",
-            "a.restore_state", "a.close",
             "b.restore_state", "b.close",
+            "a.restore_state", "a.close",
         ]
         assert stateful_io.output_devices["a"].restored == "saved"
 
@@ -427,14 +427,14 @@ class TestDeviceStateRestore:
     def test_restore_failure_is_logged_and_others_still_close(
         self, stateful_io, calls, caplog
     ):
-        stateful_io.output_devices["a"].fail_restore = True
+        stateful_io.output_devices["b"].fail_restore = True
         stateful_io.connect()
         calls.clear()
         stateful_io.close()
         assert calls == [
             "cam.restore_state", "cam.close",
-            "a.restore_state", "a.close",
             "b.restore_state", "b.close",
+            "a.restore_state", "a.close",
         ]
         assert "could not restore pre-session state" in caplog.text
 

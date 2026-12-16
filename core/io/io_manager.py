@@ -231,7 +231,11 @@ class IOManager:
 
     def close(self, name: Optional[str] = None):
         """Close devices. If name is given, close only that device; otherwise close
-        all. Each device restores its pre-session state before it closes."""
+        all. Each device restores its pre-session state before it closes.
+
+        Output devices close in reverse order: a device's saved state includes
+        changes made by the devices configured before it, so it must be restored
+        before theirs."""
         if name is not None:
             dev = self._get_device(name)
             dev.restore_state()
@@ -240,7 +244,7 @@ class IOManager:
         for dev in self.input_devices.values():
             dev.restore_state()
             dev.close()
-        for dev in self.output_devices.values():
+        for dev in reversed(self.output_devices.values()):
             dev.restore_state()
             dev.close()
 
